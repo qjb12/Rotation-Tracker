@@ -1,0 +1,676 @@
+<?xml version="1.0" encoding="utf-8"?>
+<androidx.constraintlayout.widget.ConstraintLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/background_gray"
+    tools:context=".MainActivity">
+
+    <!-- ============== CAPTURE SCREEN ============== -->
+    <ScrollView
+        android:id="@+id/captureScreen"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:fillViewport="true"
+        android:clipToPadding="false"
+        app:layout_constraintTop_toTopOf="parent"
+        app:layout_constraintBottom_toTopOf="@id/bottomNav">
+
+        <androidx.constraintlayout.widget.ConstraintLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:padding="20dp">
+
+            <!-- Header Card -->
+            <androidx.cardview.widget.CardView
+                android:id="@+id/headerCard"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                app:cardBackgroundColor="@color/white"
+                app:cardCornerRadius="12dp"
+                app:cardElevation="3dp"
+                app:layout_constraintTop_toTopOf="parent"
+                app:layout_constraintStart_toStartOf="parent"
+                app:layout_constraintEnd_toEndOf="parent"
+                android:layout_marginBottom="16dp">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:padding="24dp">
+
+                    <ImageView
+                        android:id="@+id/appLogo"
+                        android:layout_width="match_parent"
+                        android:layout_height="48dp"
+                        android:src="@drawable/app_logo_horizontal"
+                        android:contentDescription="Rotation Tracker Logo"
+                        android:scaleType="fitStart"
+                        android:adjustViewBounds="true"/>
+
+                    <TextView
+                        android:id="@+id/statusText"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="● Not Connected"
+                        android:textSize="14sp"
+                        android:textColor="@color/error_red"
+                        android:maxLines="1"
+                        android:ellipsize="end"
+                        android:layout_marginTop="10dp"
+                        android:textStyle="bold"
+                        android:fontFamily="sans-serif-condensed"/>
+
+                    <Button
+                        android:id="@+id/connectButton"
+                        android:layout_width="match_parent"
+                        android:layout_height="56dp"
+                        android:layout_marginTop="20dp"
+                        android:text="CONNECT"
+                        android:textSize="14sp"
+                        android:textStyle="bold"
+                        android:textColor="@color/white"
+                        android:backgroundTint="@color/brand_silver"
+                        android:fontFamily="sans-serif-condensed"
+                        android:letterSpacing="0.05"/>
+
+                    <Button
+                        android:id="@+id/recordButton"
+                        android:layout_width="match_parent"
+                        android:layout_height="56dp"
+                        android:layout_marginTop="12dp"
+                        android:text="CALIBRATE &amp; RECORD"
+                        android:textSize="14sp"
+                        android:textStyle="bold"
+                        android:textColor="@color/white"
+                        android:backgroundTint="@color/success_green"
+                        android:fontFamily="sans-serif-condensed"
+                        android:letterSpacing="0.05"
+                        android:enabled="false"/>
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="horizontal"
+                        android:gravity="center"
+                        android:layout_marginTop="10dp">
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="Get-ready time:"
+                            android:textSize="12sp"
+                            android:textColor="@color/text_medium"
+                            android:layout_marginEnd="10dp"/>
+
+                        <Button
+                            android:id="@+id/countdown3Button"
+                            style="@style/CompactPillButton"
+                            android:layout_width="wrap_content"
+                            android:layout_height="36dp"
+                            android:text="3s"
+                            android:textSize="12sp"
+                            android:textColor="@color/text_medium"
+                            android:backgroundTint="@color/surface_muted"
+                            android:layout_marginEnd="6dp"/>
+
+                        <Button
+                            android:id="@+id/countdown5Button"
+                            style="@style/CompactPillButton"
+                            android:layout_width="wrap_content"
+                            android:layout_height="36dp"
+                            android:text="5s"
+                            android:textSize="12sp"
+                            android:textColor="@color/white"
+                            android:backgroundTint="@color/success_green"
+                            android:layout_marginEnd="6dp"/>
+
+                        <Button
+                            android:id="@+id/countdown8Button"
+                            style="@style/CompactPillButton"
+                            android:layout_width="wrap_content"
+                            android:layout_height="36dp"
+                            android:text="8s"
+                            android:textSize="12sp"
+                            android:textColor="@color/text_medium"
+                            android:backgroundTint="@color/surface_muted"/>
+
+                    </LinearLayout>
+
+                </LinearLayout>
+            </androidx.cardview.widget.CardView>
+
+            <!-- Club Selection Card -->
+            <androidx.cardview.widget.CardView
+                android:id="@+id/clubSelectionCard"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                app:cardBackgroundColor="@color/white"
+                app:cardCornerRadius="12dp"
+                app:cardElevation="3dp"
+                app:layout_constraintTop_toBottomOf="@id/headerCard"
+                app:layout_constraintStart_toStartOf="parent"
+                app:layout_constraintEnd_toEndOf="parent"
+                android:layout_marginTop="16dp">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:padding="20dp">
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="horizontal"
+                        android:gravity="center_vertical">
+
+                        <TextView
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:text="CLUB BAG"
+                            android:textSize="14sp"
+                            android:textStyle="bold"
+                            android:textColor="@color/text_medium"
+                            android:fontFamily="sans-serif-condensed"
+                            android:letterSpacing="0.1"/>
+
+                        <TextView
+                            android:id="@+id/selectedClubText"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:paddingStart="4dp"
+                            android:paddingEnd="10dp"
+                            android:text="7i"
+                            android:textSize="28sp"
+                            android:textStyle="bold"
+                            android:fontFamily="sans-serif-condensed"
+                            android:textColor="@color/brand_red_primary"/>
+                    </LinearLayout>
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="16dp"
+                        android:text="WOODS &amp; UTILITY"
+                        android:textSize="10sp"
+                        android:textStyle="bold"
+                        android:textColor="@color/text_light"
+                        android:letterSpacing="0.08"/>
+
+                    <com.google.android.material.chip.ChipGroup
+                        android:id="@+id/clubChipsWoods"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        app:chipSpacingHorizontal="8dp"
+                        app:chipSpacingVertical="8dp">
+
+                        <com.google.android.material.chip.Chip
+                            android:id="@+id/clubDr"
+                            style="@style/ClubChip"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="Dr"/>
+
+                        <com.google.android.material.chip.Chip
+                            android:id="@+id/club3w"
+                            style="@style/ClubChip"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="3w"/>
+
+                        <com.google.android.material.chip.Chip
+                            android:id="@+id/clubHyb"
+                            style="@style/ClubChip"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="Hyb"/>
+
+                        <com.google.android.material.chip.Chip
+                            android:id="@+id/clubDi"
+                            style="@style/ClubChip"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="Di"/>
+
+                    </com.google.android.material.chip.ChipGroup>
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="16dp"
+                        android:text="IRONS"
+                        android:textSize="10sp"
+                        android:textStyle="bold"
+                        android:textColor="@color/text_light"
+                        android:letterSpacing="0.08"/>
+
+                    <com.google.android.material.chip.ChipGroup
+                        android:id="@+id/clubChipsIrons"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        app:chipSpacingHorizontal="8dp"
+                        app:chipSpacingVertical="8dp">
+
+                        <com.google.android.material.chip.Chip
+                            android:id="@+id/club4i"
+                            style="@style/ClubChip"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="4i"/>
+
+                        <com.google.android.material.chip.Chip
+                            android:id="@+id/club5i"
+                            style="@style/ClubChip"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="5i"/>
+
+                        <com.google.android.material.chip.Chip
+                            android:id="@+id/club6i"
+                            style="@style/ClubChip"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="6i"/>
+
+                        <com.google.android.material.chip.Chip
+                            android:id="@+id/club7i"
+                            style="@style/ClubChip"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="7i"
+                            android:checked="true"/>
+
+                        <com.google.android.material.chip.Chip
+                            android:id="@+id/club8i"
+                            style="@style/ClubChip"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="8i"/>
+
+                        <com.google.android.material.chip.Chip
+                            android:id="@+id/club9i"
+                            style="@style/ClubChip"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="9i"/>
+
+                    </com.google.android.material.chip.ChipGroup>
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="16dp"
+                        android:text="WEDGES"
+                        android:textSize="10sp"
+                        android:textStyle="bold"
+                        android:textColor="@color/text_light"
+                        android:letterSpacing="0.08"/>
+
+                    <com.google.android.material.chip.ChipGroup
+                        android:id="@+id/clubChipsWedges"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        app:chipSpacingHorizontal="8dp"
+                        app:chipSpacingVertical="8dp">
+
+                        <com.google.android.material.chip.Chip
+                            android:id="@+id/clubPW"
+                            style="@style/ClubChip"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="PW"/>
+
+                        <com.google.android.material.chip.Chip
+                            android:id="@+id/clubGW"
+                            style="@style/ClubChip"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="GW"/>
+
+                        <com.google.android.material.chip.Chip
+                            android:id="@+id/clubSW"
+                            style="@style/ClubChip"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="SW"/>
+
+                    </com.google.android.material.chip.ChipGroup>
+
+                </LinearLayout>
+            </androidx.cardview.widget.CardView>
+
+            <!-- Swing Replay Card -->
+            <androidx.cardview.widget.CardView
+                android:id="@+id/swingReplayCard"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                app:cardBackgroundColor="@color/white"
+                app:cardCornerRadius="12dp"
+                app:cardElevation="3dp"
+                app:layout_constraintTop_toBottomOf="@id/clubSelectionCard"
+                app:layout_constraintStart_toStartOf="parent"
+                app:layout_constraintEnd_toEndOf="parent"
+                android:layout_marginTop="16dp"
+                android:layout_marginBottom="16dp">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:padding="20dp">
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="horizontal"
+                        android:gravity="center_vertical">
+
+                        <View
+                            android:layout_width="4dp"
+                            android:layout_height="24dp"
+                            android:background="@color/brand_red_primary"
+                            android:layout_marginEnd="12dp"/>
+
+                        <TextView
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:text="SWING REPLAY"
+                            android:textSize="16sp"
+                            android:textStyle="bold|italic"
+                            android:fontFamily="sans-serif-condensed"
+                            android:textColor="@color/brand_red_primary"
+                            android:letterSpacing="0.05"/>
+
+                        <TextView
+                            android:id="@+id/swingStatusText"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="No swing recorded"
+                            android:textSize="13sp"
+                            android:textColor="@color/text_medium"
+                            android:fontFamily="sans-serif-condensed"/>
+                    </LinearLayout>
+
+                    <com.example.rotationtracker.ImuTraceView
+                        android:id="@+id/imuTraceView"
+                        android:layout_width="match_parent"
+                        android:layout_height="280dp"
+                        android:layout_marginTop="12dp"/>
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:text="Down the line: red = hips tipped toward you, blue = tipped away · red dot = right hip, blue dot = left hip · wider oval = more forward bend, dots spreading apart = more side tilt"
+                        android:textSize="11sp"
+                        android:textColor="@color/text_medium"
+                        android:fontFamily="sans-serif-condensed"/>
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="horizontal"
+                        android:weightSum="3"
+                        android:layout_marginTop="12dp">
+
+                        <LinearLayout
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:orientation="vertical"
+                            android:gravity="center">
+
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="TURN"
+                                android:textSize="11sp"
+                                android:textColor="@color/text_medium"
+                                android:letterSpacing="0.05"/>
+
+                            <TextView
+                                android:id="@+id/turnValue"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:text="0.0°"
+                                android:textSize="20sp"
+                                android:textStyle="normal"
+                                android:gravity="center"
+                                android:maxLines="1"
+                                android:autoSizeTextType="uniform"
+                                android:autoSizeMinTextSize="12sp"
+                                android:autoSizeMaxTextSize="20sp"
+                                android:fontFamily="sans-serif-condensed"
+                                android:textColor="@color/brand_silver_dark"/>
+                        </LinearLayout>
+
+                        <LinearLayout
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:orientation="vertical"
+                            android:gravity="center">
+
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="PITCH"
+                                android:textSize="11sp"
+                                android:textColor="@color/text_medium"
+                                android:letterSpacing="0.05"/>
+
+                            <TextView
+                                android:id="@+id/pitchValue"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:text="0.0°"
+                                android:textSize="20sp"
+                                android:textStyle="normal"
+                                android:gravity="center"
+                                android:maxLines="1"
+                                android:autoSizeTextType="uniform"
+                                android:autoSizeMinTextSize="12sp"
+                                android:autoSizeMaxTextSize="20sp"
+                                android:fontFamily="sans-serif-condensed"
+                                android:textColor="#8D6E63"/>
+                        </LinearLayout>
+
+                        <LinearLayout
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:orientation="vertical"
+                            android:gravity="center">
+
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="TILT"
+                                android:textSize="11sp"
+                                android:textColor="@color/text_medium"
+                                android:letterSpacing="0.05"/>
+
+                            <TextView
+                                android:id="@+id/tiltValue"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:text="0.0°"
+                                android:textSize="20sp"
+                                android:textStyle="normal"
+                                android:gravity="center"
+                                android:maxLines="1"
+                                android:autoSizeTextType="uniform"
+                                android:autoSizeMinTextSize="12sp"
+                                android:autoSizeMaxTextSize="20sp"
+                                android:fontFamily="sans-serif-condensed"
+                                android:textColor="#6A1B9A"/>
+                        </LinearLayout>
+
+                    </LinearLayout>
+
+                    <SeekBar
+                        android:id="@+id/swingSeekBar"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:max="1000"
+                        android:progress="0"/>
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="horizontal"
+                        android:gravity="center_vertical"
+                        android:layout_marginTop="4dp">
+
+                        <ImageButton
+                            android:id="@+id/playPauseButton"
+                            android:layout_width="48dp"
+                            android:layout_height="48dp"
+                            android:background="@drawable/menu_button_background"
+                            android:src="@android:drawable/ic_media_play"
+                            android:contentDescription="Play"
+                            android:padding="10dp"
+                            app:tint="@color/brand_red_primary"/>
+
+                        <View
+                            android:layout_width="0dp"
+                            android:layout_height="1dp"
+                            android:layout_weight="1"/>
+
+                        <Button
+                            android:id="@+id/speed01Button"
+                            style="@style/CompactPillButton"
+                            android:layout_width="wrap_content"
+                            android:layout_height="40dp"
+                            android:text="0.1x"
+                            android:textSize="12sp"
+                            android:textColor="@color/white"
+                            android:backgroundTint="@color/brand_red_primary"
+                            android:layout_marginEnd="6dp"/>
+
+                        <Button
+                            android:id="@+id/speed025Button"
+                            style="@style/CompactPillButton"
+                            android:layout_width="wrap_content"
+                            android:layout_height="40dp"
+                            android:text="0.25x"
+                            android:textSize="12sp"
+                            android:textColor="@color/text_medium"
+                            android:backgroundTint="@color/surface_muted"
+                            android:layout_marginEnd="6dp"/>
+
+                        <Button
+                            android:id="@+id/speed05Button"
+                            style="@style/CompactPillButton"
+                            android:layout_width="wrap_content"
+                            android:layout_height="40dp"
+                            android:text="0.5x"
+                            android:textSize="12sp"
+                            android:textColor="@color/text_medium"
+                            android:backgroundTint="@color/surface_muted"
+                            android:layout_marginEnd="6dp"/>
+
+                        <Button
+                            android:id="@+id/speed1Button"
+                            style="@style/CompactPillButton"
+                            android:layout_width="wrap_content"
+                            android:layout_height="40dp"
+                            android:text="1x"
+                            android:textSize="12sp"
+                            android:textColor="@color/text_medium"
+                            android:backgroundTint="@color/surface_muted"/>
+
+                    </LinearLayout>
+
+                </LinearLayout>
+            </androidx.cardview.widget.CardView>
+
+        </androidx.constraintlayout.widget.ConstraintLayout>
+    </ScrollView>
+
+    <!-- ============== HISTORY SCREEN ============== -->
+    <ScrollView
+        android:id="@+id/historyScreen"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:fillViewport="true"
+        android:visibility="gone"
+        app:layout_constraintTop_toTopOf="parent"
+        app:layout_constraintBottom_toTopOf="@id/bottomNav">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:padding="20dp">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:gravity="center_vertical"
+                android:layout_marginBottom="16dp">
+
+                <View
+                    android:layout_width="4dp"
+                    android:layout_height="24dp"
+                    android:background="@color/brand_red_primary"
+                    android:layout_marginEnd="12dp"/>
+
+                <TextView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="SWING HISTORY"
+                    android:textSize="16sp"
+                    android:textStyle="bold|italic"
+                    android:fontFamily="sans-serif-condensed"
+                    android:textColor="@color/brand_red_primary"
+                    android:letterSpacing="0.05"/>
+
+            </LinearLayout>
+
+            <TextView
+                android:id="@+id/historyEmptyText"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="No swings recorded yet"
+                android:textSize="14sp"
+                android:textColor="@color/text_light"
+                android:gravity="center"
+                android:padding="40dp"
+                android:visibility="gone"/>
+
+            <androidx.recyclerview.widget.RecyclerView
+                android:id="@+id/historyRecyclerView"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:nestedScrollingEnabled="false"/>
+
+        </LinearLayout>
+    </ScrollView>
+
+    <!-- ============== BOTTOM NAVIGATION ============== -->
+    <com.google.android.material.bottomnavigation.BottomNavigationView
+        android:id="@+id/bottomNav"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="@color/white"
+        app:elevation="8dp"
+        app:itemIconTint="@color/bottom_nav_item_color"
+        app:itemTextColor="@color/bottom_nav_item_color"
+        app:menu="@menu/bottom_nav_menu"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintBottom_toBottomOf="parent"/>
+
+</androidx.constraintlayout.widget.ConstraintLayout>

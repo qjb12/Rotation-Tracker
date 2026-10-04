@@ -1,0 +1,80 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical"
+    android:background="@color/background_gray">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:gravity="center_vertical"
+        android:background="@color/white"
+        android:paddingStart="4dp"
+        android:paddingEnd="20dp"
+        android:paddingTop="12dp"
+        android:paddingBottom="12dp"
+        android:elevation="2dp">
+
+        <ImageButton
+            android:id="@+id/progressionBackButton"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:background="@drawable/menu_button_background"
+            android:src="@drawable/ic_back_arrow"
+            android:contentDescription="Back"
+            android:padding="12dp"
+            app:tint="@color/text_medium"/>
+
+        <TextView
+            android:id="@+id/progressionTitle"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:layout_marginStart="8dp"
+            android:text="Max Turn Progression"
+            android:textSize="16sp"
+            android:textStyle="bold"
+            android:textColor="@color/brand_silver_dark"
+            android:fontFamily="sans-serif-condensed"/>
+
+    </LinearLayout>
+
+    <androidx.cardview.widget.CardView
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:layout_margin="16dp"
+        app:cardBackgroundColor="@color/white"
+        app:cardCornerRadius="14dp"
+        app:cardElevation="2dp">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:orientation="vertical"
+            android:padding="16dp">
+
+            <TextView
+                android:id="@+id/progressionSummary"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="Average: —"
+                android:textSize="13sp"
+                android:textColor="@color/text_medium"
+                android:fontFamily="sans-serif-condensed"
+                android:layout_marginBottom="8dp"/>
+
+            <com.example.rotationtracker.SwingProgressionChartView
+                android:id="@+id/progressionChart"
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="1"/>
+
+        </LinearLayout>
+
+    </androidx.cardview.widget.CardView>
+
+</LinearLayout>

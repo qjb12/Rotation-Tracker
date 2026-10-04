@@ -1,0 +1,90 @@
+<?xml version="1.0" encoding="utf-8"?>
+<androidx.cardview.widget.CardView xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:layout_marginBottom="12dp"
+    app:cardBackgroundColor="@color/white"
+    app:cardCornerRadius="14dp"
+    app:cardElevation="2dp">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical">
+
+        <LinearLayout
+            android:id="@+id/headerRow"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:padding="16dp"
+            android:background="?android:attr/selectableItemBackground">
+
+            <View
+                android:layout_width="4dp"
+                android:layout_height="26dp"
+                android:background="@color/brand_red_primary"
+                android:layout_marginEnd="12dp"/>
+
+            <TextView
+                android:id="@+id/headerClub"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="7i"
+                android:textSize="18sp"
+                android:textStyle="bold"
+                android:fontFamily="sans-serif-condensed"
+                android:textColor="@color/brand_silver_dark"/>
+
+            <TextView
+                android:id="@+id/headerAvgTurn"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="87° avg"
+                android:textSize="12sp"
+                android:textStyle="bold"
+                android:textColor="@color/brand_red_primary"
+                android:fontFamily="sans-serif-condensed"
+                android:paddingStart="8dp"
+                android:paddingEnd="8dp"
+                android:paddingTop="4dp"
+                android:paddingBottom="4dp"
+                android:layout_marginEnd="4dp"
+                android:background="?android:attr/selectableItemBackground"
+                android:clickable="true"
+                android:focusable="true"
+                android:contentDescription="View max turn progression for this club"/>
+
+            <TextView
+                android:id="@+id/headerCount"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="3 swings"
+                android:textSize="12sp"
+                android:textColor="@color/text_medium"
+                android:fontFamily="sans-serif-condensed"
+                android:layout_marginEnd="12dp"/>
+
+            <ImageView
+                android:id="@+id/headerChevron"
+                android:layout_width="16dp"
+                android:layout_height="16dp"
+                android:src="@drawable/ic_chevron_down"
+                android:contentDescription="Expand or collapse"
+                app:tint="@color/text_medium"/>
+
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/groupBody"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:paddingBottom="6dp"/>
+
+    </LinearLayout>
+
+</androidx.cardview.widget.CardView>
