@@ -6,6 +6,7 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.util.AttributeSet
 import android.view.View
+import androidx.core.content.ContextCompat
 import kotlin.math.cos
 import kotlin.math.min
 import kotlin.math.sin
@@ -49,54 +50,65 @@ class ImuTraceView @JvmOverloads constructor(
     private val frontMarkerLocal = floatArrayOf(0f, 0f, beltHalfDepth * 1.6f)
     private val centerLocal = floatArrayOf(0f, 0f, 0f)
 
+    private fun themeColor(resId: Int) = ContextCompat.getColor(context, resId)
+
+    private val density = resources.displayMetrics.density
+    private val panelGap = 6f * density
+    private val panelCorner = 12f * density
+
     private val labelPaint = Paint().apply {
         textSize = 26f
         textAlign = Paint.Align.CENTER
-        color = 0xFF7F8C8D.toInt()
+        color = themeColor(R.color.replay_label)
+        letterSpacing = 0.12f
+        typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
         isAntiAlias = true
     }
-    private val dividerPaint = Paint().apply {
-        strokeWidth = 1f
-        color = 0xFFE0E0E0.toInt()
+    private val panelPaint = Paint().apply {
+        style = Paint.Style.FILL
+        color = themeColor(R.color.replay_panel)
+        isAntiAlias = true
     }
     private val levelLinePaint = Paint().apply {
         strokeWidth = 1.5f
-        color = 0xFFCFD8DC.toInt()
+        color = themeColor(R.color.replay_level_line)
         pathEffect = android.graphics.DashPathEffect(floatArrayOf(8f, 8f), 0f)
     }
     private val redFacePaint = Paint().apply {
         style = Paint.Style.FILL
-        color = 0xFFE57373.toInt()
+        color = themeColor(R.color.replay_face_red)
         isAntiAlias = true
     }
     private val blueFacePaint = Paint().apply {
         style = Paint.Style.FILL
-        color = 0xFF64B5F6.toInt()
+        color = themeColor(R.color.replay_face_blue)
         isAntiAlias = true
     }
     private val beltStrokePaint = Paint().apply {
         style = Paint.Style.STROKE
-        strokeWidth = 3f
-        color = 0xFF8D6E63.toInt()
+        strokeWidth = 2.5f
+        color = themeColor(R.color.replay_belt_stroke)
         isAntiAlias = true
     }
     private val forwardLinePaint = Paint().apply {
         style = Paint.Style.STROKE
         strokeWidth = 3f
-        color = 0xFF424242.toInt()
+        strokeCap = Paint.Cap.ROUND
+        color = themeColor(R.color.replay_forward_line)
         isAntiAlias = true
     }
-    private val leftHipPaint = Paint().apply { color = 0xFF1565C0.toInt(); isAntiAlias = true }
-    private val rightHipPaint = Paint().apply { color = 0xFFD32F2F.toInt(); isAntiAlias = true }
+    private val leftHipPaint = Paint().apply { color = themeColor(R.color.replay_hip_left); isAntiAlias = true }
+    private val rightHipPaint = Paint().apply { color = themeColor(R.color.replay_hip_right); isAntiAlias = true }
     private val tracePaint = Paint().apply {
         style = Paint.Style.STROKE
         strokeWidth = 2.5f
-        color = 0xFFD32F2F.toInt()
+        strokeJoin = Paint.Join.ROUND
+        color = themeColor(R.color.replay_hip_right)
         alpha = 110
         isAntiAlias = true
     }
     private val emptyPaint = Paint().apply {
-        color = 0xFFADB5BD.toInt()
+        color = themeColor(R.color.replay_label)
         textSize = 32f
         textAlign = Paint.Align.CENTER
         isAntiAlias = true
@@ -141,6 +153,7 @@ class ImuTraceView @JvmOverloads constructor(
         super.onDraw(canvas)
 
         if (matrices.isEmpty()) {
+            canvas.drawRoundRect(0f, 0f, width.toFloat(), height.toFloat(), panelCorner, panelCorner, panelPaint)
             canvas.drawText("No swing recorded yet", width / 2f, height / 2f, emptyPaint)
             return
         }
@@ -156,7 +169,11 @@ class ImuTraceView @JvmOverloads constructor(
 
         canvas.drawText("OVERHEAD", overheadCx, labelHeight * 0.65f, labelPaint)
         canvas.drawText("DOWN THE LINE", lineCx, labelHeight * 0.65f, labelPaint)
-        canvas.drawLine(halfWidth, labelHeight, halfWidth, height.toFloat(), dividerPaint)
+        // Two soft tiles instead of a divider line, so each vantage point reads as its own panel.
+        val panelTop = labelHeight + 4f
+        val panelBottom = height.toFloat()
+        canvas.drawRoundRect(0f, panelTop, halfWidth - panelGap / 2f, panelBottom, panelCorner, panelCorner, panelPaint)
+        canvas.drawRoundRect(halfWidth + panelGap / 2f, panelTop, width.toFloat(), panelBottom, panelCorner, panelCorner, panelPaint)
 
         val r = matrices[currentIndex]
         drawOverheadPanel(canvas, r, overheadCx, panelCy, pixelsPerUnit)
@@ -196,7 +213,7 @@ class ImuTraceView @JvmOverloads constructor(
     // rest (no Y extent), so pitch puffs it into an oval and lateral tilt splits the
     // hip dots.
     private fun drawDownTheLinePanel(canvas: Canvas, r: FloatArray, cx: Float, cy: Float, scale: Float) {
-        canvas.drawLine(cx - scale * 1.3f, cy, cx + scale * 1.3f, cy, levelLinePaint)
+        canvas.drawLine(cx - scale * 1.15f, cy, cx + scale * 1.15f, cy, levelLinePaint)
 
         val projector = { v: FloatArray -> projectDownTheLine(rotate(r, v), cx, cy, scale) }
         // World Z-component of the belt's normal: at rest this is exactly 0 (the belt

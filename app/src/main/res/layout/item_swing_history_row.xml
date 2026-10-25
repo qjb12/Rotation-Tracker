@@ -11,7 +11,7 @@
         android:layout_height="1dp"
         android:layout_marginStart="16dp"
         android:layout_marginEnd="16dp"
-        android:background="@color/divider_steel"/>
+        android:background="@color/hairline"/>
 
     <LinearLayout
         android:layout_width="match_parent"
@@ -19,30 +19,58 @@
         android:orientation="horizontal"
         android:gravity="center_vertical"
         android:paddingStart="16dp"
-        android:paddingEnd="12dp"
+        android:paddingEnd="8dp"
         android:paddingTop="10dp"
         android:paddingBottom="10dp"
         android:background="?android:attr/selectableItemBackground">
 
-        <TextView
-            android:id="@+id/historyCaption"
+        <LinearLayout
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:text="Jun 22, 3:42 PM · 1.4s · 142 samples"
-            android:textSize="13sp"
-            android:textColor="@color/text_medium"
-            android:fontFamily="sans-serif-condensed"/>
+            android:orientation="vertical">
+
+            <TextView
+                android:id="@+id/historyCaption"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Oct 24 · 3:42 PM"
+                android:textSize="14sp"
+                android:textColor="@color/ink"/>
+
+            <TextView
+                android:id="@+id/historyMeta"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="1dp"
+                android:text="1.4s · 142 samples"
+                android:textSize="12sp"
+                android:textColor="@color/ink_tertiary"
+                android:fontFeatureSettings="tnum"/>
+        </LinearLayout>
+
+        <TextView
+            android:id="@+id/historyPeakTurn"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:minWidth="52dp"
+            android:gravity="end"
+            android:text="92°"
+            android:textSize="15sp"
+            android:fontFamily="sans-serif-medium"
+            android:textColor="@color/ink"
+            android:fontFeatureSettings="tnum"/>
 
         <ImageButton
             android:id="@+id/historyDeleteButton"
-            android:layout_width="36dp"
-            android:layout_height="36dp"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:layout_marginStart="6dp"
             android:background="@drawable/menu_button_background"
             android:src="@drawable/ic_delete"
             android:contentDescription="Delete swing"
-            android:padding="9dp"
-            app:tint="@color/text_medium"/>
+            android:padding="11dp"
+            app:tint="@color/ink_tertiary"/>
 
     </LinearLayout>
 

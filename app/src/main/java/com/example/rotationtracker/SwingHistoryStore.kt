@@ -38,6 +38,11 @@ class SwingHistoryStore(context: Context) {
         entry.file.delete()
     }
 
+    /** Undo for delete: rewrites the same file, so the entry comes back with identical metadata. */
+    fun restore(entry: SwingHistoryEntry, rawCsv: String) {
+        entry.file.writeText(rawCsv)
+    }
+
     private fun parseEntry(file: File): SwingHistoryEntry? {
         val parts = file.nameWithoutExtension.split("_")
         if (parts.size != 4) return null

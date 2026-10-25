@@ -1,26 +1,61 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Brand Colors from RT Logo: a red-to-steel gradient with a motion swoosh,
-         so red and steel are both anchor identity colors, not just red. -->
-    <color name="brand_red_primary">#C62828</color>
-    <color name="brand_red_deep">#8E0000</color>
-    <color name="brand_red_dark">#B71C1C</color>
-    <color name="brand_red_light">#E57373</color>
-    <color name="brand_silver">#5C6B73</color>
-    <color name="brand_silver_light">#C3CBCF</color>
-    <color name="brand_silver_dark">#21262A</color>
+    <!-- Light palette. Every name here is redefined in values-night/colors.xml.
+         Graphite ink on warm-neutral paper, with a single volt accent reserved for
+         brand chrome (primary action, selection, active tab). Data marks use the
+         validated viz_series tone instead, since volt is too light to plot with. -->
 
-    <!-- Neutral Colors -->
-    <color name="background_gray">#ECEEF0</color>
-    <color name="surface_muted">#F1F3F4</color>
-    <color name="divider_steel">#DCE1E3</color>
-    <color name="text_dark">#1B1E21</color>
-    <color name="text_medium">#5C6B73</color>
-    <color name="text_light">#9AA7AC</color>
+    <!-- Brand accent -->
+    <color name="accent">#C6F23D</color>
+    <color name="accent_pressed">#B3DE2A</color>
+    <color name="on_accent">#0B0D10</color>
+    <!-- Accent as text/icon on a surface (volt itself is unreadable on white). -->
+    <color name="accent_strong">#4F7D00</color>
+    <color name="accent_soft">#EEF8CF</color>
+    <!-- Accent on an inverted (ink-filled) surface, e.g. the snackbar's Undo action. -->
+    <color name="inverse_accent">#C6F23D</color>
 
-    <!-- Status Colors -->
-    <color name="success_green">#2E7D32</color>
-    <color name="error_red">#E74C3C</color>
+    <!-- Ink -->
+    <color name="ink">#0E1013</color>
+    <color name="ink_secondary">#5A616B</color>
+    <color name="ink_tertiary">#858B94</color>
+    <color name="on_ink">#FFFFFF</color>
+
+    <!-- Surfaces -->
+    <color name="page">#F3F4F0</color>
+    <color name="surface">#FFFFFF</color>
+    <color name="surface_raised">#F5F6F2</color>
+    <color name="surface_muted">#ECEDE8</color>
+    <color name="surface_pressed">#E2E4DD</color>
+    <color name="segment_selected">#FFFFFF</color>
+    <color name="hairline">#E6E7E1</color>
+    <color name="disabled_fill">#E7E8E3</color>
+    <color name="logo_tile">#0B0D10</color>
+    <color name="logo_mark">#C6F23D</color>
+
+    <!-- Status (always paired with a text label, never color alone) -->
+    <color name="status_ok">#16A34A</color>
+    <color name="status_pending">#D97706</color>
+    <color name="status_off">#A0A5AD</color>
+
+    <!-- Charts (weekly bars, sparklines, progression). viz_series passes the dataviz
+         lightness band + 3:1 contrast against this mode's surface. -->
+    <color name="viz_series">#5A8C00</color>
+    <color name="viz_grid">#ECEDE8</color>
+    <color name="viz_axis">#DCDED7</color>
+
+    <!-- Swing replay (ImuTraceView) - pinned to its original look on purpose, so the
+         redesign never changes the replay visual. The red/blue faces and hip dots are
+         also what the on-screen legend describes. -->
+    <color name="replay_panel">#F5F6F8</color>
+    <color name="replay_level_line">#C9CED5</color>
+    <color name="replay_face_red">#EE9DA2</color>
+    <color name="replay_face_blue">#9BBCE6</color>
+    <color name="replay_belt_stroke">#4A525C</color>
+    <color name="replay_hip_left">#2D62B0</color>
+    <color name="replay_hip_right">#C8202B</color>
+    <color name="replay_forward_line">#15181C</color>
+    <color name="replay_label">#959CA6</color>
 
     <!-- Standard Colors -->
     <color name="black">#FF000000</color>

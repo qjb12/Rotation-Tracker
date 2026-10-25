@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Night palette: same roles as values/colors.xml. Near-black page, graphite
+         cards stepped up in lightness for depth, volt at full strength. -->
+
+    <!-- Brand accent -->
+    <color name="accent">#D4FF3A</color>
+    <color name="accent_pressed">#BDE82A</color>
+    <color name="on_accent">#0B0D10</color>
+    <color name="accent_strong">#D4FF3A</color>
+    <color name="accent_soft">#232B0E</color>
+    <color name="inverse_accent">#4F7D00</color>
+
+    <!-- Ink -->
+    <color name="ink">#F2F4F6</color>
+    <color name="ink_secondary">#9CA4AF</color>
+    <color name="ink_tertiary">#6B7380</color>
+    <color name="on_ink">#0E1013</color>
+
+    <!-- Surfaces -->
+    <color name="page">#08090B</color>
+    <color name="surface">#121418</color>
+    <color name="surface_raised">#1A1D22</color>
+    <color name="surface_muted">#20242A</color>
+    <color name="surface_pressed">#2A2F36</color>
+    <color name="segment_selected">#353A42</color>
+    <color name="hairline">#22262C</color>
+    <color name="disabled_fill">#1E2126</color>
+    <color name="logo_tile">#0B0D10</color>
+    <color name="logo_mark">#D4FF3A</color>
+
+    <!-- Status -->
+    <color name="status_ok">#4ADE80</color>
+    <color name="status_pending">#FBBF24</color>
+    <color name="status_off">#5C636E</color>
+
+    <!-- Charts: viz_series re-validated against this mode's surface (#121418). -->
+    <color name="viz_series">#80A214</color>
+    <color name="viz_grid">#1E2227</color>
+    <color name="viz_axis">#2A2E35</color>
+
+    <!-- Swing replay: pinned to its original night look. -->
+    <color name="replay_panel">#1F2327</color>
+    <color name="replay_level_line">#3D434A</color>
+    <color name="replay_face_red">#B4545A</color>
+    <color name="replay_face_blue">#4A72A8</color>
+    <color name="replay_belt_stroke">#C3CAD3</color>
+    <color name="replay_hip_left">#6EA0F0</color>
+    <color name="replay_hip_right">#E5484D</color>
+    <color name="replay_forward_line">#ECEEF1</color>
+    <color name="replay_label">#6E7681</color>
+</resources>

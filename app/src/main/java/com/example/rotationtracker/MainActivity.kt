@@ -2,17 +2,26 @@ package com.example.rotationtracker
 
 import android.animation.Animator
 import android.animation.ValueAnimator
+import android.content.res.Configuration
 import android.graphics.Typeface
+import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.GradientDrawable
 import android.media.AudioAttributes
 import android.media.SoundPool
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
+import android.text.SpannableStringBuilder
+import android.text.Spanned
+import android.text.style.ForegroundColorSpan
+import android.text.style.RelativeSizeSpan
 import android.util.Log
+import android.util.TypedValue
 import android.view.View
 import android.view.animation.LinearInterpolator
 import android.widget.Button
@@ -22,10 +31,18 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.doOnLayout
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.google.android.material.bottomnavigation.BottomNavigationView
 import com.google.android.material.chip.Chip
+import com.google.android.material.snackbar.Snackbar
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Date
+import java.util.Locale
+import kotlin.math.abs
 
 class MainActivity : AppCompatActivity() {
 
@@ -36,20 +53,51 @@ class MainActivity : AppCompatActivity() {
         private const val HIPSENSOR_PASS = "your-sensor-password"
         private const val HIPSENSOR_URL = "http://192.168.4.1"
         private const val PEAK_TURN_TOLERANCE_DEG = 1.5f
+
+        // Same order as clubChips.
+        private val CLUB_NAMES = listOf("SW", "GW", "PW", "9i", "8i", "7i", "6i", "5i", "4i", "Di", "Hyb", "3w", "Dr")
     }
 
+    private lateinit var mainRoot: View
     private lateinit var statusText: TextView
+    private lateinit var statusDot: View
     private lateinit var connectButton: Button
     private lateinit var recordButton: Button
+    private lateinit var recordRing: CountdownRingView
+    private lateinit var recordHint: TextView
+    private lateinit var recordClubPill: TextView
     private lateinit var countdownButtons: List<Button>
     private lateinit var selectedClubText: TextView
+    private lateinit var selectedClubName: TextView
+    private lateinit var selectedClubStats: TextView
     private lateinit var clubChips: List<Chip>
+
+    private lateinit var greetingDate: TextView
+    private lateinit var greetingTitle: TextView
+    private lateinit var greetingSubtitle: TextView
+
+    private lateinit var summaryCard: View
+    private lateinit var summaryMeta: TextView
+    private lateinit var summaryPeakTurn: TextView
+    private lateinit var summaryDelta: TextView
+    private lateinit var summaryTurnRate: TextView
+    private lateinit var summaryDuration: TextView
+    private lateinit var summarySamples: TextView
 
     private lateinit var bottomNav: BottomNavigationView
     private lateinit var captureScreen: View
     private lateinit var historyScreen: View
     private lateinit var historyRecyclerView: RecyclerView
-    private lateinit var historyEmptyText: TextView
+    private lateinit var historyEmptyState: View
+    private lateinit var historyOverview: View
+    private lateinit var historySubtitle: TextView
+    private lateinit var weekCount: TextView
+    private lateinit var weekDelta: TextView
+    private lateinit var weeklyChart: WeeklyActivityView
+    private lateinit var bestTurnValue: TextView
+    private lateinit var bestTurnMeta: TextView
+    private lateinit var lastSwingValue: TextView
+    private lateinit var lastSwingMeta: TextView
     private lateinit var historyAdapter: SwingHistoryAdapter
     private lateinit var historyStore: SwingHistoryStore
 
@@ -70,12 +118,33 @@ class MainActivity : AppCompatActivity() {
     }
     private var connectionState = SensorConnectionState.DISCONNECTED
 
+    /** Which stage of a recording the record button/ring is showing. Purely visual. */
+    private enum class RecordPhase { IDLE, COUNTDOWN, CALIBRATING, SWING_NOW }
+    private var recordPhase = RecordPhase.IDLE
+    private var countdownStartedAtMs = 0L
+    private var countdownTotalMs = 0L
+    private var countdownRemaining = 0
+
+    /** Headline stats for the swing currently loaded in the replay card. */
+    private data class SwingSummary(
+        val club: String,
+        val timestampMillis: Long,
+        val peakTurnDeg: Float,
+        val peakTurnRateDegPerSec: Float,
+        val durationMs: Long,
+        val sampleCount: Int,
+        /** Average peak turn of this club's *other* swings, or null if this is the first. */
+        val clubAveragePeakTurnDeg: Float?
+    )
+    private var latestSummary: SwingSummary? = null
+
     private val handler = Handler(Looper.getMainLooper())
 
     private lateinit var wifiSession: WifiSessionManager
     private var pendingBaseUrl: String? = null
 
     private var currentSamples: List<ImuSample> = emptyList()
+    private var currentMatrices: List<FloatArray> = emptyList()
     private var playbackAnimator: ValueAnimator? = null
     private var playbackSpeed = 0.1f
     private var countdownSeconds = 5
@@ -87,23 +156,6 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContentView(R.layout.activity_main)
-
-        statusText = findViewById(R.id.statusText)
-        connectButton = findViewById(R.id.connectButton)
-        recordButton = findViewById(R.id.recordButton)
-        countdownButtons = listOf(
-            findViewById(R.id.countdown3Button),
-            findViewById(R.id.countdown5Button),
-            findViewById(R.id.countdown8Button)
-        )
-        selectedClubText = findViewById(R.id.selectedClubText)
-
-        bottomNav = findViewById(R.id.bottomNav)
-        captureScreen = findViewById(R.id.captureScreen)
-        historyScreen = findViewById(R.id.historyScreen)
-        historyRecyclerView = findViewById(R.id.historyRecyclerView)
-        historyEmptyText = findViewById(R.id.historyEmptyText)
         historyStore = SwingHistoryStore(this)
         wifiSession = WifiSessionManager(this)
 
@@ -127,6 +179,69 @@ class MainActivity : AppCompatActivity() {
         }
         swingPingSoundId = soundPool.load(this, R.raw.swing_ping, 1)
         Log.d("MainActivity", "swing_ping load() called, soundId=$swingPingSoundId")
+
+        appliedNightMode = currentNightMode()
+        bindUi()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // The date/greeting and week count can go stale while the app sits in the background.
+        updateGreeting()
+    }
+
+    /**
+     * Inflates the layout and wires every view. Runs once from onCreate, and again
+     * from rebuildUiForTheme() when the light/night toggle flips -- MainActivity
+     * handles uiMode itself (see manifest) instead of being recreated, because
+     * recreation would run onDestroy and drop the live Wi-Fi session.
+     */
+    private fun bindUi() {
+        setContentView(R.layout.activity_main)
+
+        mainRoot = findViewById(R.id.mainRoot)
+        statusText = findViewById(R.id.statusText)
+        statusDot = findViewById(R.id.statusDot)
+        connectButton = findViewById(R.id.connectButton)
+        recordButton = findViewById(R.id.recordButton)
+        recordRing = findViewById(R.id.recordRing)
+        recordHint = findViewById(R.id.recordHint)
+        recordClubPill = findViewById(R.id.recordClubPill)
+        countdownButtons = listOf(
+            findViewById(R.id.countdown3Button),
+            findViewById(R.id.countdown5Button),
+            findViewById(R.id.countdown8Button)
+        )
+        selectedClubText = findViewById(R.id.selectedClubText)
+        selectedClubName = findViewById(R.id.selectedClubName)
+        selectedClubStats = findViewById(R.id.selectedClubStats)
+
+        greetingDate = findViewById(R.id.greetingDate)
+        greetingTitle = findViewById(R.id.greetingTitle)
+        greetingSubtitle = findViewById(R.id.greetingSubtitle)
+
+        summaryCard = findViewById(R.id.summaryCard)
+        summaryMeta = findViewById(R.id.summaryMeta)
+        summaryPeakTurn = findViewById(R.id.summaryPeakTurn)
+        summaryDelta = findViewById(R.id.summaryDelta)
+        summaryTurnRate = findViewById(R.id.summaryTurnRate)
+        summaryDuration = findViewById(R.id.summaryDuration)
+        summarySamples = findViewById(R.id.summarySamples)
+
+        bottomNav = findViewById(R.id.bottomNav)
+        captureScreen = findViewById(R.id.captureScreen)
+        historyScreen = findViewById(R.id.historyScreen)
+        historyRecyclerView = findViewById(R.id.historyRecyclerView)
+        historyEmptyState = findViewById(R.id.historyEmptyState)
+        historyOverview = findViewById(R.id.historyOverview)
+        historySubtitle = findViewById(R.id.historySubtitle)
+        weekCount = findViewById(R.id.weekCount)
+        weekDelta = findViewById(R.id.weekDelta)
+        weeklyChart = findViewById(R.id.weeklyChart)
+        bestTurnValue = findViewById(R.id.bestTurnValue)
+        bestTurnMeta = findViewById(R.id.bestTurnMeta)
+        lastSwingValue = findViewById(R.id.lastSwingValue)
+        lastSwingMeta = findViewById(R.id.lastSwingMeta)
 
         swingStatusText = findViewById(R.id.swingStatusText)
         imuTraceView = findViewById(R.id.imuTraceView)
@@ -165,6 +280,10 @@ class MainActivity : AppCompatActivity() {
         setupCountdownControls()
         setupBottomNav()
         setupHistoryScreen()
+        updateGreeting()
+        setConnectionState(connectionState)
+        applyRecordPhaseVisuals()
+        renderSummary()
 
         // One button drives the whole lifecycle -- tap to join the sensor's WiFi AP
         // and start a session, tap again to end it. Mid-transition states disable
@@ -186,7 +305,99 @@ class MainActivity : AppCompatActivity() {
             loadSampleSwingFromAssets()
             true
         }
+
+        findViewById<ImageButton>(R.id.themeToggleButton).setOnClickListener {
+            ThemePrefs.toggle(this)
+        }
     }
+
+    // --- Light / night theme ---
+
+    private var appliedNightMode = Configuration.UI_MODE_NIGHT_NO
+
+    private fun currentNightMode() = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        // Compare against resources (not newConfig): AppCompat has already applied the
+        // app's own light/night choice there, overriding whatever the system reported.
+        val nightMode = currentNightMode()
+        if (nightMode != appliedNightMode) {
+            appliedNightMode = nightMode
+            rebuildUiForTheme()
+        }
+    }
+
+    /** Re-inflates with the new theme's colors, then puts every piece of on-screen state back. */
+    private fun rebuildUiForTheme() {
+        val wasPlaying = isPlaying
+        pausePlayback()
+        val recordEnabled = recordButton.isEnabled
+        val swingStatus = swingStatusText.text
+        val seekMax = swingSeekBar.max
+        val seekProgress = swingSeekBar.progress
+        val showingHistory = historyScreen.visibility == View.VISIBLE
+        val captureScrollY = captureScreen.scrollY
+
+        // bindUi() also re-applies connection state, record phase and the summary card.
+        bindUi()
+        applySystemBarColors()
+
+        clubChips.forEachIndexed { index, chip -> chip.isChecked = CLUB_NAMES[index] == selectedClub }
+        // Restored after setConnectionState, which would otherwise re-enable it mid-countdown/capture.
+        recordButton.isEnabled = recordEnabled
+
+        if (currentSamples.isNotEmpty()) imuTraceView.setTrace(currentSamples, currentMatrices)
+        swingStatusText.text = swingStatus
+        swingSeekBar.max = seekMax
+        swingSeekBar.progress = seekProgress
+        if (currentSamples.isNotEmpty()) seekTo(seekProgress.toLong())
+
+        if (showingHistory) {
+            bottomNav.selectedItemId = R.id.navHistory
+        } else {
+            captureScreen.post { captureScreen.scrollTo(0, captureScrollY) }
+        }
+        if (wasPlaying) playFromCurrent()
+    }
+
+    /** The window's bar colors come from the theme only at launch, so refresh them by hand. */
+    private fun applySystemBarColors() {
+        val page = ContextCompat.getColor(this, R.color.page)
+        window.setBackgroundDrawable(ColorDrawable(page))
+        window.statusBarColor = page
+        window.navigationBarColor = page
+        val lightBars = resources.getBoolean(R.bool.light_system_bars)
+        WindowCompat.getInsetsController(window, window.decorView).apply {
+            isAppearanceLightStatusBars = lightBars
+            isAppearanceLightNavigationBars = lightBars
+        }
+    }
+
+    private fun color(resId: Int) = ContextCompat.getColor(this, resId)
+
+    private fun dp(value: Float) = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, value, resources.displayMetrics)
+
+    // --- Greeting ---
+
+    private fun updateGreeting() {
+        if (!::greetingTitle.isInitialized) return
+        val now = Calendar.getInstance()
+        greetingDate.text = SimpleDateFormat("EEEE · MMM d", Locale.getDefault()).format(now.time)
+        greetingTitle.text = when (now.get(Calendar.HOUR_OF_DAY)) {
+            in 5..11 -> "Good morning"
+            in 12..16 -> "Good afternoon"
+            else -> "Good evening"
+        }
+        val weekSwings = dailyCounts(historyStore.list(), now).sum()
+        greetingSubtitle.text = when (weekSwings) {
+            0 -> "No swings logged in the last 7 days"
+            1 -> "1 swing logged in the last 7 days"
+            else -> "$weekSwings swings logged in the last 7 days"
+        }
+    }
+
+    // --- Navigation ---
 
     private fun setupBottomNav() {
         bottomNav.setOnItemSelectedListener { item ->
@@ -209,6 +420,8 @@ class MainActivity : AppCompatActivity() {
         refreshHistoryList()
     }
 
+    // --- History ---
+
     // Clubs the user has explicitly collapsed in the history list -- absence here
     // means expanded, so every club's group starts open by default.
     private val collapsedClubs = mutableSetOf<String>()
@@ -221,19 +434,41 @@ class MainActivity : AppCompatActivity() {
             },
             onItemClick = { entry ->
                 val raw = entry.file.readText()
-                loadSwing(raw, entry.club, saveToHistory = false)
+                loadSwing(raw, entry.club, saveToHistory = false, sourceEntry = entry)
                 bottomNav.selectedItemId = R.id.navCapture
             },
-            onDeleteClick = { entry ->
-                historyStore.delete(entry)
-                refreshHistoryList()
-            },
+            onDeleteClick = { entry -> deleteWithUndo(entry) },
             onAvgTurnClick = { club ->
                 startActivity(SwingProgressionActivity.intentFor(this, club))
             }
         )
         historyRecyclerView.layoutManager = LinearLayoutManager(this)
         historyRecyclerView.adapter = historyAdapter
+    }
+
+    private fun deleteWithUndo(entry: SwingHistoryEntry) {
+        val raw = runCatching { entry.file.readText() }.getOrNull()
+        historyStore.delete(entry)
+        onHistoryChanged()
+
+        val snackbar = Snackbar.make(mainRoot, "Swing deleted", Snackbar.LENGTH_LONG)
+            .setAnchorView(bottomNav)
+            .setBackgroundTint(color(R.color.ink))
+            .setTextColor(color(R.color.on_ink))
+            .setActionTextColor(color(R.color.inverse_accent))
+        if (raw != null) {
+            snackbar.setAction("Undo") {
+                historyStore.restore(entry, raw)
+                onHistoryChanged()
+            }
+        }
+        snackbar.show()
+    }
+
+    private fun onHistoryChanged() {
+        if (historyScreen.visibility == View.VISIBLE) refreshHistoryList()
+        updateGreeting()
+        updateClubDisplay()
     }
 
     private fun refreshHistoryList() {
@@ -245,20 +480,87 @@ class MainActivity : AppCompatActivity() {
             .entries
             .sortedByDescending { (_, group) -> group.maxOf { it.timestampMillis } }
             .map { (club, group) ->
-                val avgPeakTurnDeg = group.map { SwingMetrics.peakTurnDeg(it) }.average().toFloat()
-                ClubGroup(club, group, expanded = club !in collapsedClubs, averagePeakTurnDeg = avgPeakTurnDeg)
+                val chronologicalTurns = group.sortedBy { it.timestampMillis }.map { SwingMetrics.peakTurnDeg(it) }
+                ClubGroup(
+                    club = club,
+                    entries = group,
+                    expanded = club !in collapsedClubs,
+                    averagePeakTurnDeg = chronologicalTurns.average().toFloat(),
+                    bestPeakTurnDeg = chronologicalTurns.max(),
+                    peakTurnTrend = chronologicalTurns.takeLast(12)
+                )
             }
 
         historyAdapter.submitList(groups)
-        historyEmptyText.visibility = if (entries.isEmpty()) View.VISIBLE else View.GONE
-        historyRecyclerView.visibility = if (entries.isEmpty()) View.GONE else View.VISIBLE
+        val isEmpty = entries.isEmpty()
+        historyEmptyState.visibility = if (isEmpty) View.VISIBLE else View.GONE
+        historyOverview.visibility = if (isEmpty) View.GONE else View.VISIBLE
+        historyRecyclerView.visibility = if (isEmpty) View.GONE else View.VISIBLE
+
+        val swingWord = if (entries.size == 1) "swing" else "swings"
+        val clubWord = if (groups.size == 1) "club" else "clubs"
+        historySubtitle.text = if (isEmpty) "Nothing recorded yet" else "${entries.size} $swingWord across ${groups.size} $clubWord"
+
+        if (!isEmpty) bindHistoryOverview(entries)
     }
 
-    private fun setupClubSelection() {
-        val clubs = listOf("SW", "GW", "PW", "9i", "8i", "7i", "6i", "5i", "4i", "Di", "Hyb", "3w", "Dr")
+    private fun bindHistoryOverview(entries: List<SwingHistoryEntry>) {
+        val now = Calendar.getInstance()
+        val counts = dailyCounts(entries, now)
+        val dayLetter = SimpleDateFormat("EEEEE", Locale.getDefault())
+        val labels = Array(7) { i ->
+            val day = (now.clone() as Calendar).apply { add(Calendar.DAY_OF_YEAR, i - 6) }
+            dayLetter.format(day.time)
+        }
+        weeklyChart.setData(counts, labels)
 
+        val thisWeek = counts.sum()
+        weekCount.text = thisWeek.toString()
+        val previousWeek = countInWindow(entries, startOfDay(now, -13), startOfDay(now, -6))
+        val diff = thisWeek - previousWeek
+        weekDelta.text = when {
+            diff > 0 -> "▲ $diff vs previous 7 days"
+            diff < 0 -> "▼ ${-diff} vs previous 7 days"
+            else -> "Same as previous 7 days"
+        }
+
+        val best = entries.maxBy { SwingMetrics.peakTurnDeg(it) }
+        bestTurnValue.text = String.format("%.0f°", SwingMetrics.peakTurnDeg(best))
+        bestTurnMeta.text = "${ClubCatalog.displayName(best.club)} · ${SimpleDateFormat("MMM d", Locale.getDefault()).format(Date(best.timestampMillis))}"
+
+        val last = entries.maxBy { it.timestampMillis }
+        lastSwingValue.text = relativeDay(last.timestampMillis, now)
+        lastSwingMeta.text = "${SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date(last.timestampMillis))} · ${ClubCatalog.displayName(last.club)}"
+    }
+
+    /** Swings per calendar day for the last 7 days, oldest first, today last. */
+    private fun dailyCounts(entries: List<SwingHistoryEntry>, now: Calendar): IntArray =
+        IntArray(7) { i -> countInWindow(entries, startOfDay(now, i - 6), startOfDay(now, i - 5)) }
+
+    private fun countInWindow(entries: List<SwingHistoryEntry>, fromMillis: Long, untilMillis: Long) =
+        entries.count { it.timestampMillis in fromMillis until untilMillis }
+
+    /** Local midnight, [dayOffset] days from today (DST-safe via Calendar). */
+    private fun startOfDay(now: Calendar, dayOffset: Int): Long =
+        (now.clone() as Calendar).apply {
+            set(Calendar.HOUR_OF_DAY, 0)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+            add(Calendar.DAY_OF_YEAR, dayOffset)
+        }.timeInMillis
+
+    private fun relativeDay(timestampMillis: Long, now: Calendar): String = when {
+        timestampMillis >= startOfDay(now, 0) -> "Today"
+        timestampMillis >= startOfDay(now, -1) -> "Yesterday"
+        else -> SimpleDateFormat("MMM d", Locale.getDefault()).format(Date(timestampMillis))
+    }
+
+    // --- Club selection ---
+
+    private fun setupClubSelection() {
         clubChips.forEachIndexed { index, chip ->
-            val clubName = clubs[index]
+            val clubName = CLUB_NAMES[index]
             chip.setOnClickListener {
                 selectClub(clubName, chip)
             }
@@ -269,9 +571,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun selectClub(clubName: String, selectedChip: Chip) {
-        // Chip color/checkmark feedback comes from the checked-state ColorStateLists
-        // in ClubChip's style -- toggling isChecked is all that's needed here, no
-        // manual tint/text-color resetting like the old plain-Button strip required.
+        // Chip color feedback comes from the checked-state ColorStateLists in
+        // ClubChip's style -- toggling isChecked is all that's needed here.
         clubChips.forEach { chip -> chip.isChecked = (chip === selectedChip) }
 
         selectedClub = clubName
@@ -279,8 +580,20 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun updateClubDisplay() {
+        val name = ClubCatalog.displayName(selectedClub)
         selectedClubText.text = selectedClub
+        selectedClubName.text = name
+        recordClubPill.text = name
+
+        val clubTurns = historyStore.list().filter { it.club == selectedClub }.map { SwingMetrics.peakTurnDeg(it) }
+        selectedClubStats.text = when (clubTurns.size) {
+            0 -> "No swings with this club yet"
+            1 -> String.format("1 swing · peak turn %.0f°", clubTurns.first())
+            else -> String.format("%d swings · avg peak turn %.0f°", clubTurns.size, clubTurns.average())
+        }
     }
+
+    // --- Get-ready countdown selector ---
 
     private fun setupCountdownControls() {
         val durations = listOf(3, 5, 8)
@@ -290,15 +603,19 @@ class MainActivity : AppCompatActivity() {
                 highlightCountdownButton(button)
             }
         }
-        highlightCountdownButton(countdownButtons[1]) // 5s default, matches the layout
+        // 5s by default (matches the layout); a theme rebuild re-highlights the current pick.
+        highlightCountdownButton(countdownButtons[durations.indexOf(countdownSeconds)])
     }
 
-    private fun highlightCountdownButton(selected: Button) {
-        val selectedBg = ContextCompat.getColor(this, R.color.success_green)
-        val unselectedBg = ContextCompat.getColor(this, R.color.surface_muted)
-        val selectedText = ContextCompat.getColor(this, R.color.white)
-        val unselectedText = ContextCompat.getColor(this, R.color.text_medium)
-        countdownButtons.forEach { button ->
+    private fun highlightCountdownButton(selected: Button) = highlightSegment(countdownButtons, selected)
+
+    /** Segmented-control look: the selected option is a raised chip inside the track. */
+    private fun highlightSegment(buttons: List<Button>, selected: Button) {
+        val selectedBg = color(R.color.segment_selected)
+        val unselectedBg = android.graphics.Color.TRANSPARENT
+        val selectedText = color(R.color.ink)
+        val unselectedText = color(R.color.ink_secondary)
+        buttons.forEach { button ->
             val isSelected = button === selected
             button.setBackgroundTintList(
                 android.content.res.ColorStateList.valueOf(if (isSelected) selectedBg else unselectedBg)
@@ -319,7 +636,7 @@ class MainActivity : AppCompatActivity() {
                 if (isPlaying) playFromCurrent()
             }
         }
-        highlightSpeedButton(speedButtons.first())
+        highlightSpeedButton(speedButtons[speeds.indexOf(playbackSpeed)])
 
         playPauseButton.setOnClickListener {
             if (isPlaying) pausePlayback() else playFromCurrent()
@@ -359,19 +676,7 @@ class MainActivity : AppCompatActivity() {
         tiltValue.setTypeface(tiltValue.typeface, style)
     }
 
-    private fun highlightSpeedButton(selected: Button) {
-        val selectedBg = ContextCompat.getColor(this, R.color.brand_red_primary)
-        val unselectedBg = ContextCompat.getColor(this, R.color.surface_muted)
-        val selectedText = ContextCompat.getColor(this, R.color.white)
-        val unselectedText = ContextCompat.getColor(this, R.color.text_medium)
-        speedButtons.forEach { button ->
-            val isSelected = button === selected
-            button.setBackgroundTintList(
-                android.content.res.ColorStateList.valueOf(if (isSelected) selectedBg else unselectedBg)
-            )
-            button.setTextColor(if (isSelected) selectedText else unselectedText)
-        }
-    }
+    private fun highlightSpeedButton(selected: Button) = highlightSegment(speedButtons, selected)
 
     private fun requestSwingDump() {
         if (connectionState != SensorConnectionState.SESSION_ACTIVE || pendingBaseUrl == null) {
@@ -383,12 +688,18 @@ class MainActivity : AppCompatActivity() {
         // calibrating immediately would zero the baseline against whatever pose they're
         // in at the moment they tapped the button, not their actual setup.
         recordButton.isEnabled = false
+        countdownStartedAtMs = SystemClock.uptimeMillis()
+        countdownTotalMs = countdownSeconds * 1000L
+        countdownRemaining = countdownSeconds
+        setRecordPhase(RecordPhase.COUNTDOWN)
         runCountdown(countdownSeconds)
     }
 
     private fun runCountdown(secondsRemaining: Int) {
         if (secondsRemaining > 0) {
             swingStatusText.text = "Get ready... $secondsRemaining"
+            countdownRemaining = secondsRemaining
+            showRecordButtonLabel(secondsRemaining.toString(), 48f)
             vibrate(60)
             handler.postDelayed({ runCountdown(secondsRemaining - 1) }, 1000)
         } else {
@@ -403,9 +714,11 @@ class MainActivity : AppCompatActivity() {
         val base = pendingBaseUrl
         if (base == null) {
             recordButton.isEnabled = true
+            setRecordPhase(RecordPhase.IDLE)
             return
         }
         swingStatusText.text = "Calibrating..."
+        setRecordPhase(RecordPhase.CALIBRATING)
         wifiSession.get(endpointUrl(base, "/calibrate")) { response ->
             if (response != null) {
                 startCapture(base)
@@ -414,6 +727,7 @@ class MainActivity : AppCompatActivity() {
                     Toast.makeText(this, "Calibration request failed", Toast.LENGTH_SHORT).show()
                     swingStatusText.text = "Calibration failed"
                     recordButton.isEnabled = true
+                    setRecordPhase(RecordPhase.IDLE)
                 }
             }
         }
@@ -423,6 +737,7 @@ class MainActivity : AppCompatActivity() {
     private fun startCapture(base: String) {
         runOnUiThread {
             swingStatusText.text = "Swing now!"
+            setRecordPhase(RecordPhase.SWING_NOW)
             vibrateSwingCue()
             playSwingPing()
         }
@@ -434,33 +749,92 @@ class MainActivity : AppCompatActivity() {
                     Toast.makeText(this, "Capture request failed", Toast.LENGTH_SHORT).show()
                     swingStatusText.text = "Capture failed"
                     recordButton.isEnabled = true
+                    setRecordPhase(RecordPhase.IDLE)
                 }
             }
         }
     }
 
+    // --- Record button / ring visuals ---
+
+    private fun setRecordPhase(phase: RecordPhase) {
+        recordPhase = phase
+        applyRecordPhaseVisuals()
+    }
+
+    /** Renders the current phase onto the (possibly freshly inflated) ring, button and hint. */
+    private fun applyRecordPhaseVisuals() {
+        when (recordPhase) {
+            RecordPhase.IDLE -> {
+                recordRing.reset()
+                showRecordButtonLabel("Record", 17f)
+            }
+            RecordPhase.COUNTDOWN -> {
+                val elapsed = (SystemClock.uptimeMillis() - countdownStartedAtMs).coerceIn(0, countdownTotalMs)
+                val fraction = if (countdownTotalMs > 0) elapsed / countdownTotalMs.toFloat() else 1f
+                recordRing.startCountdown(countdownTotalMs - elapsed, fraction)
+                showRecordButtonLabel(countdownRemaining.toString(), 48f)
+            }
+            RecordPhase.CALIBRATING -> {
+                recordRing.showActive()
+                showRecordButtonLabel("Hold still", 17f)
+            }
+            RecordPhase.SWING_NOW -> {
+                recordRing.showActive()
+                showRecordButtonLabel("Swing!", 24f)
+            }
+        }
+        updateRecordHint()
+    }
+
+    private fun showRecordButtonLabel(label: String, sizeSp: Float) {
+        recordButton.text = label
+        recordButton.setTextSize(TypedValue.COMPLEX_UNIT_SP, sizeSp)
+    }
+
+    private fun updateRecordHint() {
+        recordHint.text = when (recordPhase) {
+            RecordPhase.COUNTDOWN -> "Get set at address…"
+            RecordPhase.CALIBRATING -> "Calibrating — hold your address position"
+            RecordPhase.SWING_NOW -> "Recording — swing now"
+            RecordPhase.IDLE -> when (connectionState) {
+                SensorConnectionState.DISCONNECTED -> "Connect your sensor to start recording"
+                SensorConnectionState.JOINING_WIFI -> "Joining $HIPSENSOR_SSID…"
+                SensorConnectionState.SESSION_ACTIVE -> "Tap to calibrate, then swing"
+                SensorConnectionState.ENDING_SESSION -> "Ending session…"
+            }
+        }
+    }
+
     /**
-     * Drives statusText + connectButton + recordButton together from one source of
-     * truth, since every transition in this lifecycle touches all three. Safe to
+     * Drives the sensor tile + connectButton + recordButton together from one source
+     * of truth, since every transition in this lifecycle touches all of them. Safe to
      * call from a background thread (WifiSessionManager callbacks aren't on main).
      */
     private fun setConnectionState(state: SensorConnectionState) {
         connectionState = state
         runOnUiThread {
             val (label, colorRes) = when (state) {
-                SensorConnectionState.DISCONNECTED -> "● Not connected" to R.color.text_medium
-                SensorConnectionState.JOINING_WIFI -> "● Joining Wi-Fi..." to R.color.brand_red_primary
-                SensorConnectionState.SESSION_ACTIVE -> "● Session active" to R.color.success_green
-                SensorConnectionState.ENDING_SESSION -> "● Ending session..." to R.color.text_medium
+                SensorConnectionState.DISCONNECTED -> "Not connected" to R.color.status_off
+                SensorConnectionState.JOINING_WIFI -> "Joining $HIPSENSOR_SSID…" to R.color.status_pending
+                SensorConnectionState.SESSION_ACTIVE -> "Connected · $HIPSENSOR_SSID" to R.color.status_ok
+                SensorConnectionState.ENDING_SESSION -> "Ending session…" to R.color.status_pending
             }
             statusText.text = label
-            statusText.setTextColor(ContextCompat.getColor(this, colorRes))
+            (statusDot.background.mutate() as? GradientDrawable)?.setColor(color(colorRes))
 
-            connectButton.text = if (state == SensorConnectionState.SESSION_ACTIVE) "END SESSION" else "CONNECT"
+            connectButton.text = when (state) {
+                SensorConnectionState.DISCONNECTED -> "Connect sensor"
+                SensorConnectionState.JOINING_WIFI -> "Connecting…"
+                SensorConnectionState.SESSION_ACTIVE -> "End session"
+                SensorConnectionState.ENDING_SESSION -> "Ending…"
+            }
             connectButton.isEnabled =
                 state == SensorConnectionState.DISCONNECTED || state == SensorConnectionState.SESSION_ACTIVE
 
             recordButton.isEnabled = state == SensorConnectionState.SESSION_ACTIVE
+            recordRing.setArmed(state == SensorConnectionState.SESSION_ACTIVE)
+            updateRecordHint()
         }
     }
 
@@ -560,7 +934,7 @@ class MainActivity : AppCompatActivity() {
         loadSwing(raw, selectedClub, saveToHistory = true)
     }
 
-    private fun loadSwing(raw: String, club: String, saveToHistory: Boolean) {
+    private fun loadSwing(raw: String, club: String, saveToHistory: Boolean, sourceEntry: SwingHistoryEntry? = null) {
         Log.d("MainActivity", "dump received: ${raw.length} chars")
         Log.d("MainActivity", "first 300 chars: ${raw.take(300)}")
         Log.d("Parser", "raw length=${raw.length}, total lines=${raw.lineSequence().count()}, " +
@@ -580,15 +954,26 @@ class MainActivity : AppCompatActivity() {
             )
         }
 
-        if (saveToHistory && samples.isNotEmpty()) {
+        val savedEntry = if (saveToHistory && samples.isNotEmpty()) {
             historyStore.save(raw, club, samples.last().tMs, samples.size)
+        } else {
+            null
         }
+        // Computed here, off the main thread for live captures (this runs on the
+        // Wi-Fi callback thread), since the club average may parse other history files.
+        val summary = if (samples.isEmpty()) null else buildSummary(club, samples, matrices, savedEntry ?: sourceEntry)
 
         runOnUiThread {
             pausePlayback()
             currentSamples = samples
+            currentMatrices = matrices
             imuTraceView.setTrace(samples, matrices)
             if (connectionState == SensorConnectionState.SESSION_ACTIVE) recordButton.isEnabled = true
+            setRecordPhase(RecordPhase.IDLE)
+
+            latestSummary = summary
+            renderSummary()
+            if (savedEntry != null) onHistoryChanged()
 
             if (samples.isEmpty()) {
                 swingStatusText.text = "No samples parsed"
@@ -604,6 +989,69 @@ class MainActivity : AppCompatActivity() {
             swingSeekBar.progress = 0
             seekTo(0)
             playFromCurrent()
+            scrollToResults()
+        }
+    }
+
+    private fun buildSummary(
+        club: String,
+        samples: List<ImuSample>,
+        matrices: List<FloatArray>,
+        entry: SwingHistoryEntry?
+    ): SwingSummary {
+        val otherTurns = historyStore.list()
+            .filter { it.club == club && it.file.path != entry?.file?.path }
+            .map { SwingMetrics.peakTurnDeg(it) }
+        return SwingSummary(
+            club = club,
+            timestampMillis = entry?.timestampMillis ?: System.currentTimeMillis(),
+            // Same definition as ImuTraceView.peakTurnDeg(): the highest turn angle in the swing.
+            peakTurnDeg = matrices.maxOf { OrientationEstimator.eulerAnglesDeg(it)[1] },
+            peakTurnRateDegPerSec = SwingMetrics.peakTurnRateDegPerSec(samples),
+            durationMs = samples.last().tMs,
+            sampleCount = samples.size,
+            clubAveragePeakTurnDeg = if (otherTurns.isEmpty()) null else otherTurns.average().toFloat()
+        )
+    }
+
+    private fun renderSummary() {
+        val summary = latestSummary
+        summaryCard.visibility = if (summary == null) View.GONE else View.VISIBLE
+        if (summary == null) return
+
+        val clubName = ClubCatalog.displayName(summary.club)
+        val now = Calendar.getInstance()
+        val timeFormat = if (summary.timestampMillis >= startOfDay(now, 0)) "h:mm a" else "MMM d, h:mm a"
+        summaryMeta.text = "$clubName · ${SimpleDateFormat(timeFormat, Locale.getDefault()).format(Date(summary.timestampMillis))}"
+        summaryPeakTurn.text = String.format("%.0f°", summary.peakTurnDeg)
+
+        // Neutral styling on purpose: more turn isn't automatically better.
+        val avg = summary.clubAveragePeakTurnDeg
+        summaryDelta.text = when {
+            avg == null -> "First $clubName swing"
+            abs(summary.peakTurnDeg - avg) < 0.5f -> "Right on your $clubName avg"
+            summary.peakTurnDeg > avg -> String.format("▲ %.1f° vs %s avg", summary.peakTurnDeg - avg, clubName)
+            else -> String.format("▼ %.1f° vs %s avg", avg - summary.peakTurnDeg, clubName)
+        }
+
+        summaryTurnRate.text = valueWithUnit(String.format("%.0f", summary.peakTurnRateDegPerSec), "°/s")
+        summaryDuration.text = valueWithUnit(String.format("%.1f", summary.durationMs / 1000f), "s")
+        summarySamples.text = summary.sampleCount.toString()
+    }
+
+    /** "512 °/s" with the unit smaller and quieter than the number. */
+    private fun valueWithUnit(value: String, unit: String): CharSequence {
+        val builder = SpannableStringBuilder(value).append(" ").append(unit)
+        val start = value.length + 1
+        builder.setSpan(RelativeSizeSpan(0.6f), start, builder.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        builder.setSpan(ForegroundColorSpan(color(R.color.ink_secondary)), start, builder.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        return builder
+    }
+
+    /** After a swing loads, bring its results into view. */
+    private fun scrollToResults() {
+        summaryCard.doOnLayout { card ->
+            (captureScreen as? android.widget.ScrollView)?.smoothScrollTo(0, (card.top - dp(12f)).toInt().coerceAtLeast(0))
         }
     }
 

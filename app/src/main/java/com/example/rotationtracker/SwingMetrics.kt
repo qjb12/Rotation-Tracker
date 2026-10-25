@@ -1,5 +1,8 @@
 package com.example.rotationtracker
 
+import java.util.concurrent.ConcurrentHashMap
+import kotlin.math.abs
+
 /**
  * Swaps the sensor's X and Y axes (both accel and gyro) to correct for how the IMU
  * is physically mounted relative to the hip-belt model's own axes. Z is negated
@@ -20,7 +23,9 @@ fun swapXAndYAxes(samples: List<ImuSample>): List<ImuSample> = samples.map { s -
  * no invalidation to worry about.
  */
 object SwingMetrics {
-    private val peakTurnCache = mutableMapOf<String, Float>()
+    // Concurrent: live captures compute stats on the Wi-Fi callback thread while the
+    // history screen reads the same cache on the main thread.
+    private val peakTurnCache = ConcurrentHashMap<String, Float>()
 
     /** The deepest point of the backswing -- the highest turn angle reached during the swing. */
     fun peakTurnDeg(entry: SwingHistoryEntry): Float {
@@ -31,4 +36,12 @@ object SwingMetrics {
             matrices.maxOf { OrientationEstimator.eulerAnglesDeg(it)[1] }
         }
     }
+
+    /**
+     * Fastest hip rotation during the swing, in deg/s. Turn is rotation about the
+     * belt's Y axis (see MainActivity.seekTo), so this is the peak |gy| of samples
+     * that have already been through swapXAndYAxes.
+     */
+    fun peakTurnRateDegPerSec(axisCorrectedSamples: List<ImuSample>): Float =
+        axisCorrectedSamples.maxOfOrNull { abs(it.gy) } ?: 0f
 }

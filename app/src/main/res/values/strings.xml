@@ -1,3 +1,4 @@
 <resources>
-    <string name="app_name">RotationTracker</string>
+    <string name="app_name">Rotation Tracker</string>
+    <string name="theme_toggle_description">Switch to night theme</string>
 </resources>

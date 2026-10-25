@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Rotation Tracker mark: a body axis with an orbit spinning around it, interlocked
+     for depth; the dot riding the orbit is the hip sensor. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp"
+    android:height="48dp"
+    android:viewportWidth="48"
+    android:viewportHeight="48">
+    <group>        <path
+            android:strokeColor="@color/logo_mark"
+            android:strokeWidth="3"
+            android:strokeLineCap="round"
+            android:pathData="M28.41,15.74 A18,7 -18 1,1 19.48,18.18"/>
+        <path
+            android:strokeColor="@color/logo_mark"
+            android:strokeWidth="3"
+            android:strokeLineCap="round"
+            android:pathData="M24,7 L24,26.8 M24,35.8 L24,41"/>
+        <path
+            android:fillColor="@color/logo_mark"
+            android:pathData="M38.5,24.02 m-3.8,0 a3.8,3.8 0 1,0 7.6,0 a3.8,3.8 0 1,0 -7.6,0"/>    </group>
+</vector>
