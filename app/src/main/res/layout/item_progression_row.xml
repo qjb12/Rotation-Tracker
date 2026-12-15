@@ -38,7 +38,7 @@
             android:layout_height="14dp"
             android:layout_marginEnd="8dp"
             android:src="@drawable/ic_trophy"
-            android:contentDescription="Best swing"
+            android:contentDescription="Highest swing"
             android:visibility="gone"
             app:tint="@color/accent_strong"/>
 

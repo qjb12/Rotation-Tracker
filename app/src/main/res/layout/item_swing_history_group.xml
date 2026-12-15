@@ -93,6 +93,7 @@
                 android:orientation="vertical">
 
                 <TextView
+                    android:id="@+id/headerAvgLabel"
                     style="@style/Text.StatLabel"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
@@ -145,12 +146,24 @@
                 app:tint="@color/accent_strong"/>
         </LinearLayout>
 
-        <LinearLayout
-            android:id="@+id/groupBody"
+        <!-- Scrolls on its own past about five and a half rows; the half row and the faded
+             edge show there's more. -->
+        <com.example.rotationtracker.MaxHeightScrollView
+            android:id="@+id/groupScroll"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:orientation="vertical"
-            android:paddingBottom="6dp"/>
+            android:fadingEdgeLength="28dp"
+            android:requiresFadingEdge="vertical"
+            android:scrollbars="vertical"
+            app:maxHeight="340dp">
+
+            <LinearLayout
+                android:id="@+id/groupBody"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:paddingBottom="6dp"/>
+        </com.example.rotationtracker.MaxHeightScrollView>
 
     </LinearLayout>
 

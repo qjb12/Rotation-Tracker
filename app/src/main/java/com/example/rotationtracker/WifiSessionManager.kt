@@ -79,10 +79,23 @@ class WifiSessionManager(context: Context) {
      * chunk read with a running total, and whether the stream ended via a clean
      * EOF (read() returning -1) versus an exception cutting it short mid-transfer.
      */
-    fun get(url: String, onResult: (String?) -> Unit) {
+    fun get(url: String, onResult: (String?) -> Unit) = get(url, quiet = false, onResult = onResult)
+
+    /** [quiet] skips the per-chunk logging -- for /status, which is polled several times a second. */
+    fun get(url: String, quiet: Boolean, onResult: (String?) -> Unit) =
+        getWithHeaders(url, quiet) { response -> onResult(response?.body) }
+
+    /** A 200 reply: its body, and its headers by lower-case name. */
+    class Response(val body: String, private val headers: Map<String, String>) {
+        fun header(name: String): String? = headers[name.lowercase()]
+    }
+
+    /** As [get], keeping the reply's headers too (a swing download's X-Sync-* ones). */
+    fun getWithHeaders(url: String, quiet: Boolean = false, onResult: (Response?) -> Unit) {
         val net = network
         Thread {
-            val result = try {
+            var headers: Map<String, String> = emptyMap()
+            val body = try {
                 val connection = (
                     if (net != null) net.openConnection(URL(url)) else URL(url).openConnection()
                 ) as HttpURLConnection
@@ -91,19 +104,23 @@ class WifiSessionManager(context: Context) {
                 connection.requestMethod = "GET"
                 val responseCode = connection.responseCode
                 val contentLength = connection.contentLength
-                Log.d(TAG, "GET $url -> HTTP $responseCode, Content-Length=$contentLength")
+                if (!quiet) Log.d(TAG, "GET $url -> HTTP $responseCode, Content-Length=$contentLength")
                 if (responseCode == HttpURLConnection.HTTP_OK) {
+                    headers = connection.headerFields
+                        .filterKeys { it != null }
+                        .mapNotNull { (name, values) -> values.firstOrNull()?.let { name.lowercase() to it } }
+                        .toMap()
                     val buffer = ByteArray(8192)
                     val output = java.io.ByteArrayOutputStream()
                     connection.inputStream.use { stream ->
                         while (true) {
                             val n = stream.read(buffer)
                             if (n == -1) {
-                                Log.d(TAG, "GET $url: EOF after ${output.size()} bytes (expected $contentLength)")
+                                if (!quiet) Log.d(TAG, "GET $url: EOF after ${output.size()} bytes (expected $contentLength)")
                                 break
                             }
                             output.write(buffer, 0, n)
-                            Log.d(TAG, "GET $url: read $n bytes, total ${output.size()}/$contentLength")
+                            if (!quiet) Log.d(TAG, "GET $url: read $n bytes, total ${output.size()}/$contentLength")
                         }
                     }
                     output.toString(Charsets.UTF_8.name())
@@ -114,7 +131,7 @@ class WifiSessionManager(context: Context) {
                 Log.w(TAG, "GET $url failed mid-transfer: ${e.javaClass.simpleName}: ${e.message}")
                 null
             }
-            onResult(result)
+            onResult(body?.let { Response(it, headers) })
         }.start()
     }
 

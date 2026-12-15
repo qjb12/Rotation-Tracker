@@ -12,16 +12,35 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-/** One club's bucket of swings in the history list, plus whether it's expanded. */
+/**
+ * One club's bucket of swings in the history list, plus whether it's expanded. The
+ * headline is each sensor's lead number: peak turn for the hips, club speed for the club.
+ */
 data class ClubGroup(
     val club: String,
     val entries: List<SwingHistoryEntry>,
     val expanded: Boolean,
-    val averagePeakTurnDeg: Float,
-    val bestPeakTurnDeg: Float,
-    /** Peak turn per swing, oldest -> newest, for the sparkline. */
-    val peakTurnTrend: List<Float>
+    val kind: SensorKind,
+    /** Null when no swing in the group had a headline number. */
+    val averageHeadline: Float?,
+    val bestHeadline: Float?,
+    /** Headline per swing, oldest -> newest, for the sparkline. */
+    val headlineTrend: List<Float>
 )
+
+/** The history list's lead number for each sensor, as text. */
+object Headline {
+    fun label(kind: SensorKind) = when (kind) {
+        SensorKind.HIP -> "Avg peak turn"
+        SensorKind.CLUB -> "Avg club speed"
+    }
+
+    fun format(kind: SensorKind, value: Float?): String = when {
+        value == null -> "—"
+        kind == SensorKind.CLUB -> String.format("%.0f mph", value)
+        else -> String.format("%.0f°", value)
+    }
+}
 
 /**
  * Each club is one card: a header (club tile, name, count, chevron) that expands or
@@ -51,10 +70,14 @@ class SwingHistoryAdapter(
         val count: TextView = view.findViewById(R.id.headerCount)
         val chevron: ImageView = view.findViewById(R.id.headerChevron)
         val trendTile: View = view.findViewById(R.id.trendTile)
+        val avgLabel: TextView = view.findViewById(R.id.headerAvgLabel)
         val avgTurn: TextView = view.findViewById(R.id.headerAvgTurn)
         val bestTurn: TextView = view.findViewById(R.id.headerBestTurn)
         val sparkline: SparklineView = view.findViewById(R.id.headerSparkline)
+        val scroll: View = view.findViewById(R.id.groupScroll)
         val body: LinearLayout = view.findViewById(R.id.groupBody)
+        /** The club this card last showed: a recycled card starts back at its first swing. */
+        var boundClub: String? = null
     }
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): GroupViewHolder {
@@ -74,13 +97,18 @@ class SwingHistoryAdapter(
         holder.chevron.rotation = if (group.expanded) 180f else 0f
         holder.headerRow.setOnClickListener { onHeaderClick(group.club) }
 
-        holder.avgTurn.text = String.format("%.0f°", group.averagePeakTurnDeg)
-        holder.bestTurn.text = String.format("%.0f°", group.bestPeakTurnDeg)
-        holder.sparkline.setValues(group.peakTurnTrend)
+        holder.avgLabel.text = Headline.label(group.kind)
+        holder.avgTurn.text = Headline.format(group.kind, group.averageHeadline)
+        holder.bestTurn.text = Headline.format(group.kind, group.bestHeadline)
+        holder.sparkline.setValues(group.headlineTrend)
         holder.trendTile.setOnClickListener { onAvgTurnClick(group.club) }
 
+        // Same club (e.g. after deleting one of its swings): keep the reader's place.
+        if (holder.boundClub != group.club) holder.scroll.scrollTo(0, 0)
+        holder.boundClub = group.club
+
         holder.body.removeAllViews()
-        holder.body.visibility = if (group.expanded) View.VISIBLE else View.GONE
+        holder.scroll.visibility = if (group.expanded) View.VISIBLE else View.GONE
         if (group.expanded) {
             val inflater = LayoutInflater.from(holder.body.context)
             newestFirst.forEachIndexed { index, entry ->
@@ -93,7 +121,7 @@ class SwingHistoryAdapter(
                     entry.sampleCount
                 )
                 row.findViewById<TextView>(R.id.historyPeakTurn).text =
-                    String.format("%.0f°", SwingMetrics.peakTurnDeg(entry))
+                    Headline.format(entry.kind, SwingMetrics.headlineFor(entry))
                 row.setOnClickListener { onItemClick(entry) }
                 row.findViewById<ImageButton>(R.id.historyDeleteButton).setOnClickListener { onDeleteClick(entry) }
                 holder.body.addView(row)

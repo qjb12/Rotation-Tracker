@@ -20,6 +20,7 @@ import kotlin.math.floor
 import kotlin.math.log10
 import kotlin.math.max
 import kotlin.math.pow
+import kotlin.math.roundToInt
 
 /**
  * Peak turn angle (the deepest point of the backswing) across a club's recorded
@@ -41,6 +42,24 @@ class SwingProgressionChartView @JvmOverloads constructor(
     private fun color(resId: Int) = ContextCompat.getColor(context, resId)
 
     private var points: List<Point> = emptyList()
+
+    /** Unit suffix for ticks, labels and the tooltip ("°", "°/s", " mph", ":1"). */
+    var unit: String = "°"
+        set(value) { field = value; invalidate() }
+
+    /**
+     * Decimals on ticks and labels, and the narrowest span the y axis shows: whole
+     * numbers over at least 4 for angles and speeds, tenths over less for a ratio.
+     */
+    fun setScale(decimals: Int, minRange: Float) {
+        labelDecimals = decimals
+        this.minRange = minRange
+        invalidate()
+    }
+
+    private var labelDecimals = 0
+    private var minRange = 4f
+    private fun label(value: Float) = String.format("%.${labelDecimals}f%s", value, unit)
     private var selectedIndex: Int? = null
 
     private val seriesColor = color(R.color.viz_series)
@@ -133,11 +152,11 @@ class SwingProgressionChartView @JvmOverloads constructor(
         // Clean, round tick values that bracket the data with a little headroom.
         val minVal = values.min()
         val maxVal = values.max()
-        val step = niceStep((maxVal - minVal).coerceAtLeast(4f) / 4f)
+        val step = niceStep((maxVal - minVal).coerceAtLeast(minRange) / 4f)
         val lo = floor((minVal - step * 0.25f) / step) * step
         val hi = ceil((maxVal + step * 0.25f) / step) * step
 
-        plotLeft = tickLabelPaint.measureText("${hi.toInt()}°") + 10f * density
+        plotLeft = max(tickLabelPaint.measureText(label(hi)), tickLabelPaint.measureText(label(lo))) + 10f * density
         plotRight = width - 14f * density
         val plotTop = 34f * density
         val plotBottom = height - 26f * density
@@ -148,10 +167,10 @@ class SwingProgressionChartView @JvmOverloads constructor(
         // Solid hairline grid + y ticks; the lowest line doubles as the baseline.
         tickLabelPaint.textAlign = Paint.Align.RIGHT
         var tick = lo
-        while (tick <= hi + 0.01f) {
+        while (tick <= hi + step * 0.01f) {
             val y = yFor(tick)
             canvas.drawLine(plotLeft, y, plotRight, y, if (tick == lo) axisPaint else gridPaint)
-            canvas.drawText("${tick.toInt()}°", plotLeft - 8f * density, y + 4f * density, tickLabelPaint)
+            canvas.drawText(label(tick), plotLeft - 8f * density, y + 4f * density, tickLabelPaint)
             tick += step
         }
 
@@ -167,7 +186,7 @@ class SwingProgressionChartView @JvmOverloads constructor(
         // Average reference: a labeled hairline under the series line.
         val avgY = yFor(avg)
         canvas.drawLine(plotLeft, avgY, plotRight, avgY, avgPaint)
-        canvas.drawText("avg ${avg.toInt()}°", plotLeft + 6f * density, avgY - 6f * density, avgLabelPaint)
+        canvas.drawText("avg ${label(avg)}", plotLeft + 6f * density, avgY - 6f * density, avgLabelPaint)
 
         canvas.drawPath(path, linePaint)
 
@@ -185,7 +204,7 @@ class SwingProgressionChartView @JvmOverloads constructor(
         // End label on the latest value (hidden while scrubbing, the tooltip takes over).
         if (selectedIndex == null) {
             canvas.drawText(
-                "${values.last().toInt()}°",
+                label(values.last()),
                 xFor(values.size - 1) + 4f * density,
                 yFor(values.last()) - 12f * density,
                 endLabelPaint
@@ -205,7 +224,7 @@ class SwingProgressionChartView @JvmOverloads constructor(
             canvas.drawCircle(x, y, 7.5f * density, ringPaint)
             canvas.drawCircle(x, y, 5.5f * density, dotPaint)
 
-            val label = "${tooltipDateFormat.format(Date(points[index].timestampMillis))} · ${String.format("%.1f°", values[index])}"
+            val label = "${tooltipDateFormat.format(Date(points[index].timestampMillis))} · ${String.format("%.1f%s", values[index], unit)}"
             val boxWidth = tooltipTextPaint.measureText(label) + 20f * density
             val boxHeight = 26f * density
             val left = (x - boxWidth / 2f).coerceIn(0f, (width - boxWidth).coerceAtLeast(0f))
@@ -226,7 +245,8 @@ class SwingProgressionChartView @JvmOverloads constructor(
             fraction <= 5f -> 5f
             else -> 10f
         }
-        return max(nice * magnitude, 1f)
+        // Whole-number axes never step finer than 1; tenths-axes not finer than 0.1.
+        return max(nice * magnitude, 10f.pow(-labelDecimals))
     }
 
     @SuppressLint("ClickableViewAccessibility")

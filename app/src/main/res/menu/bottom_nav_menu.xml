@@ -11,4 +11,9 @@
         android:icon="@drawable/ic_tab_history"
         android:title="History" />
 
+    <item
+        android:id="@+id/navCompare"
+        android:icon="@drawable/ic_tab_compare"
+        android:title="Compare" />
+
 </menu>

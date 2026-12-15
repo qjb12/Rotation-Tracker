@@ -46,7 +46,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:textSize="12sp"
-                android:text="Peak hip turn progression"/>
+                android:text="Trends across your swings"/>
         </LinearLayout>
 
         <TextView
@@ -76,6 +76,40 @@
             android:paddingEnd="16dp"
             android:paddingTop="8dp">
 
+            <!-- Metric switch -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="12dp"
+                android:orientation="horizontal"
+                android:background="@drawable/segmented_track"
+                android:padding="3dp">
+
+                <Button
+                    android:id="@+id/metricTurn"
+                    style="@style/SegmentButton"
+                    android:layout_width="0dp"
+                    android:layout_height="34dp"
+                    android:layout_weight="1"
+                    android:text="Peak turn"/>
+
+                <Button
+                    android:id="@+id/metricSpeed"
+                    style="@style/SegmentButton"
+                    android:layout_width="0dp"
+                    android:layout_height="34dp"
+                    android:layout_weight="1"
+                    android:text="Hip speed"/>
+
+                <Button
+                    android:id="@+id/metricBend"
+                    style="@style/SegmentButton"
+                    android:layout_width="0dp"
+                    android:layout_height="34dp"
+                    android:layout_weight="1"
+                    android:text="Setup bend"/>
+            </LinearLayout>
+
             <!-- Hero -->
             <com.google.android.material.card.MaterialCardView
                 style="@style/Card"
@@ -89,49 +123,52 @@
                     android:padding="20dp">
 
                     <TextView
+                        android:id="@+id/progressionHeroLabel"
                         style="@style/Text.Overline"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:text="Average peak turn"/>
 
+                    <TextView
+                        android:id="@+id/progressionHero"
+                        style="@style/Text.Hero"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="10dp"
+                        android:text="—"/>
+
                     <LinearLayout
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:orientation="horizontal"
-                        android:gravity="bottom"
+                        android:gravity="center_vertical"
                         android:layout_marginTop="10dp">
-
-                        <TextView
-                            android:id="@+id/progressionHero"
-                            style="@style/Text.Hero"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:text="—"/>
 
                         <TextView
                             android:id="@+id/progressionDelta"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:layout_marginStart="14dp"
-                            android:layout_marginBottom="8dp"
+                            android:layout_marginEnd="10dp"
                             android:background="@drawable/pill_neutral"
                             android:paddingStart="8dp"
                             android:paddingEnd="8dp"
                             android:paddingTop="3dp"
                             android:paddingBottom="3dp"
+                            android:maxLines="1"
                             android:text=""
                             android:textSize="12sp"
                             android:fontFamily="sans-serif-medium"
                             android:textColor="@color/ink_secondary"/>
-                    </LinearLayout>
 
-                    <TextView
-                        android:id="@+id/progressionSummary"
-                        style="@style/Text.Caption"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="8dp"
-                        android:text=""/>
+                        <TextView
+                            android:id="@+id/progressionSummary"
+                            style="@style/Text.Caption"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:maxLines="2"
+                            android:text=""/>
+                    </LinearLayout>
 
                     <LinearLayout
                         android:layout_width="match_parent"
@@ -147,10 +184,11 @@
                             android:layout_marginEnd="4dp">
 
                             <TextView
+                                android:id="@+id/progressionBestLabel"
                                 style="@style/Text.StatLabel"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="Best"/>
+                                android:text="Highest"/>
 
                             <TextView
                                 android:id="@+id/progressionBest"
@@ -223,6 +261,7 @@
                     android:padding="20dp">
 
                     <TextView
+                        android:id="@+id/progressionChartTitle"
                         style="@style/Text.Title"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"

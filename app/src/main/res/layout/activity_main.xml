@@ -56,7 +56,8 @@
                     android:layout_height="wrap_content"
                     android:layout_marginStart="12dp"
                     android:text="ROTATION"
-                    android:textSize="13sp"
+                    android:textSize="13dp"
+                    android:maxLines="1"
                     android:fontFamily="sans-serif-black"
                     android:letterSpacing="0.2"
                     android:textColor="@color/ink"/>
@@ -67,10 +68,18 @@
                     android:layout_weight="1"
                     android:layout_marginStart="5dp"
                     android:text="TRACKER"
-                    android:textSize="13sp"
+                    android:textSize="13dp"
+                    android:maxLines="1"
                     android:fontFamily="sans-serif-light"
                     android:letterSpacing="0.2"
                     android:textColor="@color/ink_tertiary"/>
+
+                <TextView
+                    android:id="@+id/playerAvatar"
+                    style="@style/PlayerAvatar"
+                    android:layout_marginEnd="8dp"
+                    android:clickable="true"
+                    android:focusable="true"/>
 
                 <ImageButton
                     android:id="@+id/themeToggleButton"
@@ -136,6 +145,7 @@
                             android:layout_height="52dp">
 
                             <ImageView
+                                android:id="@+id/sensorIcon"
                                 android:layout_width="48dp"
                                 android:layout_height="48dp"
                                 android:layout_gravity="center"
@@ -161,6 +171,7 @@
                             android:orientation="vertical">
 
                             <TextView
+                                android:id="@+id/sensorTitle"
                                 style="@style/Text.Title"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
@@ -177,26 +188,54 @@
                                 android:text="Not connected"/>
                         </LinearLayout>
 
+                        <!-- Picks the other sensor; only while disconnected. -->
                         <TextView
+                            android:id="@+id/sensorSwitchPill"
                             style="@style/Text.Caption"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
+                            android:minHeight="32dp"
+                            android:gravity="center"
                             android:background="@drawable/pill_neutral"
-                            android:paddingStart="10dp"
-                            android:paddingEnd="10dp"
+                            android:foreground="?attr/selectableItemBackgroundBorderless"
+                            android:clickable="true"
+                            android:focusable="true"
+                            android:paddingStart="12dp"
+                            android:paddingEnd="12dp"
                             android:paddingTop="4dp"
                             android:paddingBottom="4dp"
-                            android:text="Wi-Fi"
+                            android:contentDescription="Switch sensor"
+                            android:text="Switch"
+                            android:textColor="@color/ink"
                             android:textSize="12sp"/>
                     </LinearLayout>
 
-                    <Button
-                        android:id="@+id/connectButton"
-                        style="@style/ActionButton.Ink"
+                    <LinearLayout
                         android:layout_width="match_parent"
-                        android:layout_height="48dp"
+                        android:layout_height="wrap_content"
                         android:layout_marginTop="16dp"
-                        android:text="Connect sensor"/>
+                        android:orientation="horizontal">
+
+                        <Button
+                            android:id="@+id/connectButton"
+                            style="@style/ActionButton.Ink"
+                            android:layout_width="0dp"
+                            android:layout_height="48dp"
+                            android:layout_weight="1"
+                            android:text="Connect sensor"/>
+
+                        <!-- Connected only: fetches the sensor's own event log. -->
+                        <Button
+                            android:id="@+id/sensorLogButton"
+                            style="@style/ActionButton.Soft"
+                            android:layout_width="wrap_content"
+                            android:layout_height="48dp"
+                            android:layout_marginStart="10dp"
+                            android:paddingStart="18dp"
+                            android:paddingEnd="18dp"
+                            android:visibility="gone"
+                            android:text="Sensor log"/>
+                    </LinearLayout>
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
 
@@ -272,13 +311,74 @@
                         android:gravity="center"
                         android:text="Connect your sensor to start recording"/>
 
+                    <!-- Hands-free only, after unlocking: put the pocket lock back on. -->
+                    <Button
+                        android:id="@+id/lockButton"
+                        style="@style/MomentButton"
+                        android:layout_width="wrap_content"
+                        android:layout_height="32dp"
+                        android:layout_marginTop="10dp"
+                        android:visibility="gone"
+                        android:text="Lock screen"/>
+
                     <View
                         android:layout_width="match_parent"
                         android:layout_height="1dp"
                         android:layout_marginTop="18dp"
                         android:background="@color/hairline"/>
 
+                    <!-- Capture mode -->
                     <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="horizontal"
+                        android:gravity="center_vertical"
+                        android:layout_marginTop="14dp">
+
+                        <TextView
+                            style="@style/Text.Body"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:textColor="@color/ink"
+                            android:text="Mode"/>
+
+                        <LinearLayout
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:orientation="horizontal"
+                            android:background="@drawable/segmented_track"
+                            android:padding="3dp">
+
+                            <Button
+                                android:id="@+id/modeAutoButton"
+                                style="@style/SegmentButton"
+                                android:layout_width="wrap_content"
+                                android:layout_height="32dp"
+                                android:text="Hands-free"/>
+
+                            <Button
+                                android:id="@+id/modeManualButton"
+                                style="@style/SegmentButton"
+                                android:layout_width="wrap_content"
+                                android:layout_height="32dp"
+                                android:text="Manual"/>
+                        </LinearLayout>
+                    </LinearLayout>
+
+                    <!-- Its own line: beside the toggle, there's no room at larger text sizes. -->
+                    <TextView
+                        android:id="@+id/modeCaption"
+                        style="@style/Text.Caption"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:textSize="12sp"
+                        android:textColor="@color/ink_tertiary"
+                        android:text="Records when you swing"/>
+
+                    <LinearLayout
+                        android:id="@+id/getReadyRow"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:orientation="horizontal"
@@ -289,6 +389,7 @@
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
+                            android:layout_marginEnd="12dp"
                             android:orientation="vertical">
 
                             <TextView
@@ -335,6 +436,49 @@
                                 android:layout_height="32dp"
                                 android:text="8s"/>
                         </LinearLayout>
+                    </LinearLayout>
+
+                    <!-- Stand-up reading (hip: how the clip sits on the belt) or
+                         upright reading (club: where the shaft runs through the sensor) -->
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="horizontal"
+                        android:gravity="center_vertical"
+                        android:layout_marginTop="14dp">
+
+                        <LinearLayout
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:orientation="vertical">
+
+                            <TextView
+                                android:id="@+id/standTitle"
+                                style="@style/Text.Body"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:textColor="@color/ink"
+                                android:text="Stand-up reading"/>
+
+                            <TextView
+                                android:id="@+id/standCaption"
+                                style="@style/Text.Caption"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:textSize="12sp"
+                                android:textColor="@color/ink_tertiary"
+                                android:text="Taken when you connect, standing up straight"/>
+                        </LinearLayout>
+
+                        <Button
+                            android:id="@+id/standButton"
+                            style="@style/MomentButton"
+                            android:layout_width="wrap_content"
+                            android:layout_height="32dp"
+                            android:layout_marginStart="12dp"
+                            android:enabled="false"
+                            android:text="Take"/>
                     </LinearLayout>
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
@@ -547,7 +691,8 @@
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
 
-            <!-- Latest swing summary (hidden until a swing is loaded) -->
+            <!-- Latest swing: headline, data-quality cautions, and the insights grid
+                 (hidden until a swing is loaded) -->
             <com.google.android.material.card.MaterialCardView
                 android:id="@+id/summaryCard"
                 style="@style/Card"
@@ -585,6 +730,34 @@
                             android:text="7 Iron · 2:41 PM"/>
                     </LinearLayout>
 
+                    <!-- A swing both sensors recorded: whose numbers the card shows -->
+                    <LinearLayout
+                        android:id="@+id/summaryPairToggle"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="12dp"
+                        android:orientation="horizontal"
+                        android:background="@drawable/segmented_track"
+                        android:padding="3dp"
+                        android:visibility="gone">
+
+                        <Button
+                            android:id="@+id/summaryShowClub"
+                            style="@style/SegmentButton"
+                            android:layout_width="0dp"
+                            android:layout_height="34dp"
+                            android:layout_weight="1"
+                            android:text="Club"/>
+
+                        <Button
+                            android:id="@+id/summaryShowHips"
+                            style="@style/SegmentButton"
+                            android:layout_width="0dp"
+                            android:layout_height="34dp"
+                            android:layout_weight="1"
+                            android:text="Hips"/>
+                    </LinearLayout>
+
                     <LinearLayout
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
@@ -608,6 +781,7 @@
                             android:orientation="vertical">
 
                             <TextView
+                                android:id="@+id/summaryHeroLabel"
                                 style="@style/Text.StatLabel"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
@@ -623,126 +797,248 @@
                                 android:paddingEnd="8dp"
                                 android:paddingTop="3dp"
                                 android:paddingBottom="3dp"
-                                android:text="First 7i swing"
+                                android:text="First 7 Iron swing"
                                 android:textSize="12sp"
                                 android:fontFamily="sans-serif-medium"
                                 android:textColor="@color/ink_secondary"/>
                         </LinearLayout>
                     </LinearLayout>
 
+                    <!-- Data-quality cautions, added in code -->
+                    <LinearLayout
+                        android:id="@+id/summaryWarnings"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:orientation="vertical"/>
+
                     <LinearLayout
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:orientation="horizontal"
-                        android:layout_marginTop="18dp">
+                        android:layout_marginTop="14dp">
 
-                        <LinearLayout
-                            style="@style/StatTile"
+                        <include
+                            android:id="@+id/insightSpeed"
+                            layout="@layout/view_insight_tile"
                             android:layout_width="0dp"
-                            android:layout_height="wrap_content"
+                            android:layout_height="match_parent"
                             android:layout_weight="1"
-                            android:layout_marginEnd="4dp">
+                            android:layout_marginEnd="4dp"/>
 
-                            <LinearLayout
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:orientation="horizontal"
-                                android:gravity="center_vertical">
-
-                                <ImageView
-                                    style="@style/StatIcon"
-                                    android:src="@drawable/ic_bolt"
-                                    android:importantForAccessibility="no"/>
-
-                                <TextView
-                                    style="@style/Text.StatLabel"
-                                    android:layout_width="wrap_content"
-                                    android:layout_height="wrap_content"
-                                    android:text="Turn speed"/>
-                            </LinearLayout>
-
-                            <TextView
-                                android:id="@+id/summaryTurnRate"
-                                style="@style/Text.StatValue"
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:layout_marginTop="8dp"
-                                android:text="512 °/s"/>
-                        </LinearLayout>
-
-                        <LinearLayout
-                            style="@style/StatTile"
+                        <include
+                            android:id="@+id/insightTempo"
+                            layout="@layout/view_insight_tile"
                             android:layout_width="0dp"
-                            android:layout_height="wrap_content"
+                            android:layout_height="match_parent"
                             android:layout_weight="1"
-                            android:layout_marginStart="4dp"
-                            android:layout_marginEnd="4dp">
-
-                            <LinearLayout
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:orientation="horizontal"
-                                android:gravity="center_vertical">
-
-                                <ImageView
-                                    style="@style/StatIcon"
-                                    android:src="@drawable/ic_timer"
-                                    android:importantForAccessibility="no"/>
-
-                                <TextView
-                                    style="@style/Text.StatLabel"
-                                    android:layout_width="wrap_content"
-                                    android:layout_height="wrap_content"
-                                    android:text="Duration"/>
-                            </LinearLayout>
-
-                            <TextView
-                                android:id="@+id/summaryDuration"
-                                style="@style/Text.StatValue"
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:layout_marginTop="8dp"
-                                android:text="1.4 s"/>
-                        </LinearLayout>
-
-                        <LinearLayout
-                            style="@style/StatTile"
-                            android:layout_width="0dp"
-                            android:layout_height="wrap_content"
-                            android:layout_weight="1"
-                            android:layout_marginStart="4dp">
-
-                            <LinearLayout
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:orientation="horizontal"
-                                android:gravity="center_vertical">
-
-                                <ImageView
-                                    style="@style/StatIcon"
-                                    android:src="@drawable/ic_wave"
-                                    android:importantForAccessibility="no"/>
-
-                                <TextView
-                                    style="@style/Text.StatLabel"
-                                    android:layout_width="wrap_content"
-                                    android:layout_height="wrap_content"
-                                    android:text="Samples"/>
-                            </LinearLayout>
-
-                            <TextView
-                                android:id="@+id/summarySamples"
-                                style="@style/Text.StatValue"
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:layout_marginTop="8dp"
-                                android:text="142"/>
-                        </LinearLayout>
+                            android:layout_marginStart="4dp"/>
                     </LinearLayout>
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="horizontal"
+                        android:layout_marginTop="8dp">
+
+                        <include
+                            android:id="@+id/insightSetup"
+                            layout="@layout/view_insight_tile"
+                            android:layout_width="0dp"
+                            android:layout_height="match_parent"
+                            android:layout_weight="1"
+                            android:layout_marginEnd="4dp"/>
+
+                        <include
+                            android:id="@+id/insightPosture"
+                            layout="@layout/view_insight_tile"
+                            android:layout_width="0dp"
+                            android:layout_height="match_parent"
+                            android:layout_weight="1"
+                            android:layout_marginStart="4dp"/>
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="horizontal"
+                        android:layout_marginTop="8dp">
+
+                        <include
+                            android:id="@+id/insightLeadHip"
+                            layout="@layout/view_insight_tile"
+                            android:layout_width="0dp"
+                            android:layout_height="match_parent"
+                            android:layout_weight="1"
+                            android:layout_marginEnd="4dp"/>
+
+                        <include
+                            android:id="@+id/insightRange"
+                            layout="@layout/view_insight_tile"
+                            android:layout_width="0dp"
+                            android:layout_height="match_parent"
+                            android:layout_weight="1"
+                            android:layout_marginStart="4dp"/>
+                    </LinearLayout>
+
+                    <!-- Both sensors: how hips and club moved against each other -->
+                    <LinearLayout
+                        android:id="@+id/summarySequence"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="16dp"
+                        android:orientation="vertical"
+                        android:visibility="gone"
+                        tools:visibility="visible">
+
+                        <TextView
+                            style="@style/Text.Overline"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="Sequence · hips and club"/>
+
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:orientation="horizontal"
+                            android:layout_marginTop="8dp">
+
+                            <include
+                                android:id="@+id/sequenceTransition"
+                                layout="@layout/view_insight_tile"
+                                android:layout_width="0dp"
+                                android:layout_height="match_parent"
+                                android:layout_weight="1"
+                                android:layout_marginEnd="4dp"/>
+
+                            <include
+                                android:id="@+id/sequencePeaks"
+                                layout="@layout/view_insight_tile"
+                                android:layout_width="0dp"
+                                android:layout_height="match_parent"
+                                android:layout_weight="1"
+                                android:layout_marginStart="4dp"/>
+                        </LinearLayout>
+
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:orientation="horizontal"
+                            android:layout_marginTop="8dp">
+
+                            <include
+                                android:id="@+id/sequenceHipsOpen"
+                                layout="@layout/view_insight_tile"
+                                android:layout_width="0dp"
+                                android:layout_height="match_parent"
+                                android:layout_weight="1"
+                                android:layout_marginEnd="4dp"/>
+
+                            <include
+                                android:id="@+id/sequenceHipSpeed"
+                                layout="@layout/view_insight_tile"
+                                android:layout_width="0dp"
+                                android:layout_height="match_parent"
+                                android:layout_weight="1"
+                                android:layout_marginStart="4dp"/>
+                        </LinearLayout>
+
+                        <TextView
+                            android:id="@+id/sequenceNote"
+                            style="@style/Text.Caption"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="8dp"
+                            android:textSize="12sp"
+                            android:visibility="gone"/>
+                    </LinearLayout>
+
+                    <!-- Both sensors: the takeaway, hips and face against the club's progress -->
+                    <LinearLayout
+                        android:id="@+id/summaryTakeaway"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="16dp"
+                        android:orientation="vertical"
+                        android:visibility="gone"
+                        tools:visibility="visible">
+
+                        <TextView
+                            style="@style/Text.Overline"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="Takeaway · address to shaft level"/>
+
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:orientation="horizontal"
+                            android:layout_marginTop="10dp">
+
+                            <include
+                                android:id="@+id/takeawayStart"
+                                layout="@layout/view_insight_tile"
+                                android:layout_width="0dp"
+                                android:layout_height="match_parent"
+                                android:layout_weight="1"
+                                android:layout_marginEnd="4dp"/>
+
+                            <include
+                                android:id="@+id/takeawayHips"
+                                layout="@layout/view_insight_tile"
+                                android:layout_width="0dp"
+                                android:layout_height="match_parent"
+                                android:layout_weight="1"
+                                android:layout_marginStart="4dp"/>
+                        </LinearLayout>
+
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:orientation="horizontal"
+                            android:layout_marginTop="8dp">
+
+                            <include
+                                android:id="@+id/takeawayFace"
+                                layout="@layout/view_insight_tile"
+                                android:layout_width="0dp"
+                                android:layout_height="match_parent"
+                                android:layout_weight="1"
+                                android:layout_marginEnd="4dp"/>
+
+                            <include
+                                android:id="@+id/takeawayPace"
+                                layout="@layout/view_insight_tile"
+                                android:layout_width="0dp"
+                                android:layout_height="match_parent"
+                                android:layout_weight="1"
+                                android:layout_marginStart="4dp"/>
+                        </LinearLayout>
+
+                        <TextView
+                            android:id="@+id/takeawayNote"
+                            style="@style/Text.Caption"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="8dp"
+                            android:textSize="12sp"
+                            android:visibility="gone"/>
+                    </LinearLayout>
+
+                    <TextView
+                        android:id="@+id/summaryDataLine"
+                        style="@style/Text.Caption"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="14dp"
+                        android:textSize="12sp"
+                        android:textColor="@color/ink_tertiary"
+                        android:fontFeatureSettings="tnum"
+                        android:text="952 Hz · 1,340 samples · no gaps"/>
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
 
-            <!-- Swing Replay Card (replay visual + controls unchanged) -->
+            <!-- Swing replay: three single-motion instruments + scrubbable timeline -->
             <com.google.android.material.card.MaterialCardView
                 android:id="@+id/swingReplayCard"
                 style="@style/Card"
@@ -778,153 +1074,203 @@
                             android:fontFeatureSettings="tnum"/>
                     </LinearLayout>
 
-                    <com.example.rotationtracker.ImuTraceView
-                        android:id="@+id/imuTraceView"
+                    <com.example.rotationtracker.SwingGaugesView
+                        android:id="@+id/swingGauges"
                         android:layout_width="match_parent"
-                        android:layout_height="280dp"
+                        android:layout_height="272dp"
                         android:layout_marginTop="14dp"/>
 
-                    <TextView
+                    <!-- Club sensor swings: shown in place of the hip gauges -->
+                    <com.example.rotationtracker.ClubGaugesView
+                        android:id="@+id/clubGauges"
+                        android:layout_width="match_parent"
+                        android:layout_height="272dp"
+                        android:layout_marginTop="14dp"
+                        android:visibility="gone"/>
+
+                    <!-- Club swings: the clubhead's path down the line, takeaway to impact -->
+                    <LinearLayout
+                        android:id="@+id/planeSection"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="10dp"
-                        android:text="Down the line: red = hips tipped toward you, blue = tipped away · red dot = right hip, blue dot = left hip · wider oval = more forward bend, dots spreading apart = more side tilt"
+                        android:layout_marginTop="16dp"
+                        android:orientation="vertical"
+                        android:visibility="gone"
+                        tools:visibility="visible">
+
+                        <TextView
+                            style="@style/Text.Overline"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="Club path · down the line"/>
+
+                        <com.example.rotationtracker.PlaneTraceView
+                            android:id="@+id/planeTrace"
+                            android:layout_width="match_parent"
+                            android:layout_height="300dp"
+                            android:layout_marginTop="8dp"/>
+
+                        <TextView
+                            style="@style/Text.Caption"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="6dp"
+                            android:textSize="12sp"
+                            android:textColor="@color/ink_tertiary"
+                            android:text="The clubhead's path from address to impact, as a camera behind you would see it. The shaft's angle is measured every millisecond; where the hands are is modeled, since the sensor can't see them. Dashed: the shaft's plane at address. Plane numbers are measured. Mirrored to a right-hander's view."/>
+                    </LinearLayout>
+
+                    <!-- Both sensors: how far the shaft lifts for the hips' turn, takeaway to top -->
+                    <LinearLayout
+                        android:id="@+id/liftSection"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="16dp"
+                        android:orientation="vertical"
+                        android:visibility="gone"
+                        tools:visibility="visible">
+
+                        <TextView
+                            style="@style/Text.Overline"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="Shaft lift vs hip turn · takeaway to top"/>
+
+                        <com.example.rotationtracker.LiftTurnChartView
+                            android:id="@+id/liftChart"
+                            android:layout_width="match_parent"
+                            android:layout_height="230dp"
+                            android:layout_marginTop="8dp"/>
+
+                        <TextView
+                            style="@style/Text.Caption"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="6dp"
+                            android:textSize="12sp"
+                            android:textColor="@color/ink_tertiary"
+                            android:text="Shaft lift is the up-and-down part of the shaft's swing, measured by the club sensor, leaving out its turn round your body. The steeper the line, the more the club is going up for each degree your hips turn: an arms-only takeaway shoots straight up first. Dashed rays are fixed ratios to read the slope against; dots are every 50 ms."/>
+                    </LinearLayout>
+
+                    <TextView
+                        android:id="@+id/replayLegend"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:text="&#x25CF; lead hip   &#x25CB; trail hip   &#x00B7;   bend and hip height are measured against gravity; turn is from address"
                         android:textSize="11sp"
                         android:lineSpacingMultiplier="1.15"
                         android:textColor="@color/ink_tertiary"/>
 
+                    <com.example.rotationtracker.SwingTimelineView
+                        android:id="@+id/swingTimeline"
+                        android:layout_width="match_parent"
+                        android:layout_height="96dp"
+                        android:layout_marginTop="14dp"/>
+
+                    <!-- Key moments: jump straight to them -->
+                    <HorizontalScrollView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="10dp"
+                        android:requiresFadingEdge="horizontal"
+                        android:fadingEdgeLength="28dp"
+                        android:scrollbars="none"
+                        android:overScrollMode="never">
+
+                        <LinearLayout
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:orientation="horizontal">
+
+                            <Button
+                                android:id="@+id/momentTakeaway"
+                                style="@style/MomentButton"
+                                android:layout_width="wrap_content"
+                                android:layout_height="32dp"
+                                android:text="Takeaway"/>
+
+                            <Button
+                                android:id="@+id/momentTop"
+                                style="@style/MomentButton"
+                                android:layout_width="wrap_content"
+                                android:layout_height="32dp"
+                                android:layout_marginStart="6dp"
+                                android:text="Top"/>
+
+                            <Button
+                                android:id="@+id/momentPeakSpeed"
+                                style="@style/MomentButton"
+                                android:layout_width="wrap_content"
+                                android:layout_height="32dp"
+                                android:layout_marginStart="6dp"
+                                android:text="Peak speed"/>
+
+                            <Button
+                                android:id="@+id/momentMaxOpen"
+                                style="@style/MomentButton"
+                                android:layout_width="wrap_content"
+                                android:layout_height="32dp"
+                                android:layout_marginStart="6dp"
+                                android:text="Max open"/>
+                        </LinearLayout>
+                    </HorizontalScrollView>
+
+                    <!-- Transport -->
                     <LinearLayout
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:orientation="horizontal"
-                        android:weightSum="3"
+                        android:gravity="center"
                         android:layout_marginTop="16dp">
 
-                        <LinearLayout
-                            style="@style/MetricTile"
-                            android:layout_width="0dp"
-                            android:layout_height="wrap_content"
-                            android:layout_weight="1"
-                            android:layout_marginEnd="4dp"
-                            android:orientation="vertical"
-                            android:gravity="center">
+                        <ImageButton
+                            android:id="@+id/stepBackButton"
+                            android:layout_width="44dp"
+                            android:layout_height="44dp"
+                            android:background="@drawable/menu_button_background"
+                            android:src="@drawable/ic_step_back"
+                            android:contentDescription="Previous frame"
+                            android:padding="11dp"
+                            app:tint="@color/ink"/>
 
-                            <TextView
-                                style="@style/Text.Overline"
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:text="Turn"/>
+                        <ImageButton
+                            android:id="@+id/playPauseButton"
+                            android:layout_width="56dp"
+                            android:layout_height="56dp"
+                            android:layout_marginStart="16dp"
+                            android:layout_marginEnd="16dp"
+                            android:background="@drawable/play_button_background"
+                            android:src="@drawable/ic_play"
+                            android:contentDescription="Play"
+                            android:padding="15dp"
+                            app:tint="@color/on_accent"/>
 
-                            <TextView
-                                android:id="@+id/turnValue"
-                                style="@style/MetricValue"
-                                android:layout_width="match_parent"
-                                android:layout_height="wrap_content"
-                                android:layout_marginTop="2dp"
-                                android:text="0.0°"
-                                android:textStyle="normal"
-                                android:gravity="center"
-                                android:maxLines="1"
-                                android:autoSizeTextType="uniform"
-                                android:autoSizeMinTextSize="12sp"
-                                android:autoSizeMaxTextSize="22sp"/>
-                        </LinearLayout>
-
-                        <LinearLayout
-                            style="@style/MetricTile"
-                            android:layout_width="0dp"
-                            android:layout_height="wrap_content"
-                            android:layout_weight="1"
-                            android:layout_marginStart="4dp"
-                            android:layout_marginEnd="4dp"
-                            android:orientation="vertical"
-                            android:gravity="center">
-
-                            <TextView
-                                style="@style/Text.Overline"
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:text="Pitch"/>
-
-                            <TextView
-                                android:id="@+id/pitchValue"
-                                style="@style/MetricValue"
-                                android:layout_width="match_parent"
-                                android:layout_height="wrap_content"
-                                android:layout_marginTop="2dp"
-                                android:text="0.0°"
-                                android:textStyle="normal"
-                                android:gravity="center"
-                                android:maxLines="1"
-                                android:autoSizeTextType="uniform"
-                                android:autoSizeMinTextSize="12sp"
-                                android:autoSizeMaxTextSize="22sp"/>
-                        </LinearLayout>
-
-                        <LinearLayout
-                            style="@style/MetricTile"
-                            android:layout_width="0dp"
-                            android:layout_height="wrap_content"
-                            android:layout_weight="1"
-                            android:layout_marginStart="4dp"
-                            android:orientation="vertical"
-                            android:gravity="center">
-
-                            <TextView
-                                style="@style/Text.Overline"
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:text="Tilt"/>
-
-                            <TextView
-                                android:id="@+id/tiltValue"
-                                style="@style/MetricValue"
-                                android:layout_width="match_parent"
-                                android:layout_height="wrap_content"
-                                android:layout_marginTop="2dp"
-                                android:text="0.0°"
-                                android:textStyle="normal"
-                                android:gravity="center"
-                                android:maxLines="1"
-                                android:autoSizeTextType="uniform"
-                                android:autoSizeMinTextSize="12sp"
-                                android:autoSizeMaxTextSize="22sp"/>
-                        </LinearLayout>
-
+                        <ImageButton
+                            android:id="@+id/stepForwardButton"
+                            android:layout_width="44dp"
+                            android:layout_height="44dp"
+                            android:background="@drawable/menu_button_background"
+                            android:src="@drawable/ic_step_forward"
+                            android:contentDescription="Next frame"
+                            android:padding="11dp"
+                            app:tint="@color/ink"/>
                     </LinearLayout>
-
-                    <SeekBar
-                        android:id="@+id/swingSeekBar"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="14dp"
-                        android:max="1000"
-                        android:progress="0"
-                        android:progressTint="@color/accent_strong"
-                        android:progressBackgroundTint="@color/ink_tertiary"
-                        android:thumbTint="@color/accent_strong"/>
 
                     <LinearLayout
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:orientation="horizontal"
                         android:gravity="center_vertical"
-                        android:layout_marginTop="10dp">
+                        android:layout_marginTop="14dp">
 
-                        <ImageButton
-                            android:id="@+id/playPauseButton"
-                            android:layout_width="48dp"
-                            android:layout_height="48dp"
-                            android:background="@drawable/play_button_background"
-                            android:src="@android:drawable/ic_media_play"
-                            android:contentDescription="Play"
-                            android:padding="10dp"
-                            app:tint="@color/on_accent"/>
-
-                        <View
+                        <TextView
+                            style="@style/Text.Body"
                             android:layout_width="0dp"
-                            android:layout_height="1dp"
-                            android:layout_weight="1"/>
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:textColor="@color/ink"
+                            android:text="Speed"/>
 
                         <LinearLayout
                             android:layout_width="wrap_content"
@@ -938,8 +1284,8 @@
                                 style="@style/SegmentButton"
                                 android:layout_width="wrap_content"
                                 android:layout_height="32dp"
-                                android:paddingStart="10dp"
-                                android:paddingEnd="10dp"
+                                android:paddingStart="11dp"
+                                android:paddingEnd="11dp"
                                 android:text="0.1x"/>
 
                             <Button
@@ -947,8 +1293,8 @@
                                 style="@style/SegmentButton"
                                 android:layout_width="wrap_content"
                                 android:layout_height="32dp"
-                                android:paddingStart="10dp"
-                                android:paddingEnd="10dp"
+                                android:paddingStart="11dp"
+                                android:paddingEnd="11dp"
                                 android:text="0.25x"/>
 
                             <Button
@@ -956,8 +1302,8 @@
                                 style="@style/SegmentButton"
                                 android:layout_width="wrap_content"
                                 android:layout_height="32dp"
-                                android:paddingStart="10dp"
-                                android:paddingEnd="10dp"
+                                android:paddingStart="11dp"
+                                android:paddingEnd="11dp"
                                 android:text="0.5x"/>
 
                             <Button
@@ -965,11 +1311,10 @@
                                 style="@style/SegmentButton"
                                 android:layout_width="wrap_content"
                                 android:layout_height="32dp"
-                                android:paddingStart="10dp"
-                                android:paddingEnd="10dp"
+                                android:paddingStart="11dp"
+                                android:paddingEnd="11dp"
                                 android:text="1x"/>
                         </LinearLayout>
-
                     </LinearLayout>
 
                 </LinearLayout>
@@ -979,7 +1324,7 @@
     </ScrollView>
 
     <!-- ============== HISTORY SCREEN ============== -->
-    <ScrollView
+    <androidx.core.widget.NestedScrollView
         android:id="@+id/historyScreen"
         android:layout_width="match_parent"
         android:layout_height="0dp"
@@ -998,13 +1343,35 @@
             android:paddingEnd="16dp"
             android:paddingTop="8dp">
 
-            <TextView
-                style="@style/Text.TitleLarge"
-                android:layout_width="wrap_content"
+            <LinearLayout
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="4dp"
                 android:layout_marginTop="18dp"
-                android:text="History"/>
+                android:orientation="horizontal"
+                android:gravity="center_vertical">
+
+                <TextView
+                    style="@style/Text.TitleLarge"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:layout_marginStart="4dp"
+                    android:text="History"/>
+
+                <Button
+                    android:id="@+id/historyCompareButton"
+                    style="@style/MomentButton"
+                    android:layout_width="wrap_content"
+                    android:layout_height="32dp"
+                    android:text="Compare"/>
+
+                <TextView
+                    android:id="@+id/historyPlayerAvatar"
+                    style="@style/PlayerAvatar"
+                    android:layout_marginStart="10dp"
+                    android:clickable="true"
+                    android:focusable="true"/>
+            </LinearLayout>
 
             <TextView
                 android:id="@+id/historySubtitle"
@@ -1014,6 +1381,33 @@
                 android:layout_marginStart="4dp"
                 android:layout_marginTop="2dp"
                 android:text="0 swings"/>
+
+            <!-- Each sensor keeps its own history; either can be looked at any time -->
+            <LinearLayout
+                android:id="@+id/historySensors"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="14dp"
+                android:orientation="horizontal"
+                android:background="@drawable/segmented_track"
+                android:padding="3dp">
+
+                <Button
+                    android:id="@+id/historySensorHip"
+                    style="@style/SegmentButton"
+                    android:layout_width="0dp"
+                    android:layout_height="34dp"
+                    android:layout_weight="1"
+                    android:text="Hip sensor"/>
+
+                <Button
+                    android:id="@+id/historySensorClub"
+                    style="@style/SegmentButton"
+                    android:layout_width="0dp"
+                    android:layout_height="34dp"
+                    android:layout_weight="1"
+                    android:text="Club sensor"/>
+            </LinearLayout>
 
             <LinearLayout
                 android:id="@+id/historyOverview"
@@ -1125,6 +1519,7 @@
                                     android:importantForAccessibility="no"/>
 
                                 <TextView
+                                    android:id="@+id/bestTurnLabel"
                                     style="@style/Text.StatLabel"
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
@@ -1267,7 +1662,15 @@
                 android:nestedScrollingEnabled="false"/>
 
         </LinearLayout>
-    </ScrollView>
+    </androidx.core.widget.NestedScrollView>
+
+    <!-- ============== COMPARE SCREEN ============== -->
+    <include
+        layout="@layout/screen_compare"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        app:layout_constraintTop_toTopOf="parent"
+        app:layout_constraintBottom_toBottomOf="parent"/>
 
     <!-- ============== FLOATING TAB BAR ============== -->
     <com.google.android.material.bottomnavigation.BottomNavigationView
@@ -1290,5 +1693,98 @@
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintBottom_toBottomOf="parent"/>
+
+    <!-- ============== POCKET LOCK ============== -->
+    <!-- Covers everything during a hands-free session and swallows every touch, so a
+         phone in a pocket can't tap anything. Only a deliberate hold unlocks it. -->
+    <FrameLayout
+        android:id="@+id/lockOverlay"
+        android:layout_width="0dp"
+        android:layout_height="0dp"
+        android:background="@color/page"
+        android:elevation="24dp"
+        android:clickable="true"
+        android:focusable="true"
+        android:visibility="gone"
+        app:layout_constraintTop_toTopOf="parent"
+        app:layout_constraintBottom_toBottomOf="parent"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintEnd_toEndOf="parent">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_gravity="center"
+            android:orientation="vertical"
+            android:gravity="center_horizontal"
+            android:paddingStart="32dp"
+            android:paddingEnd="32dp">
+
+            <ImageView
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:src="@drawable/ic_lock"
+                android:importantForAccessibility="no"
+                app:tint="@color/ink_secondary"/>
+
+            <TextView
+                style="@style/Text.Title"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="14dp"
+                android:textSize="22sp"
+                android:text="Hands-free is on"/>
+
+            <TextView
+                android:id="@+id/lockStatus"
+                style="@style/Text.Body"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:gravity="center"/>
+
+            <TextView
+                android:id="@+id/lockSwings"
+                style="@style/Text.Caption"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:textColor="@color/ink_tertiary"/>
+
+            <FrameLayout
+                android:id="@+id/unlockButton"
+                android:layout_width="240dp"
+                android:layout_height="52dp"
+                android:layout_marginTop="40dp"
+                android:background="@drawable/unlock_track"
+                android:contentDescription="Hold to unlock"
+                android:focusable="true">
+
+                <View
+                    android:id="@+id/unlockFill"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:background="@drawable/unlock_fill"/>
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_gravity="center"
+                    android:text="Hold to unlock"
+                    android:textSize="15sp"
+                    android:fontFamily="sans-serif-medium"
+                    android:textColor="@color/ink"/>
+            </FrameLayout>
+
+            <TextView
+                style="@style/Text.Caption"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:textSize="12sp"
+                android:textColor="@color/ink_tertiary"
+                android:text="Taps are ignored so your pocket can't stop a swing"/>
+        </LinearLayout>
+    </FrameLayout>
 
 </androidx.constraintlayout.widget.ConstraintLayout>

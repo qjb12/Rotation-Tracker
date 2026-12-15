@@ -37,25 +37,30 @@
     <color name="status_ok">#16A34A</color>
     <color name="status_pending">#D97706</color>
     <color name="status_off">#A0A5AD</color>
+    <color name="status_alert">#DC2626</color>
+    <color name="warning_soft">#FEF3C7</color>
 
     <!-- Charts (weekly bars, sparklines, progression). viz_series passes the dataviz
          lightness band + 3:1 contrast against this mode's surface. -->
     <color name="viz_series">#5A8C00</color>
+    <!-- Both sensors on one chart: the club keeps viz_series, the hips and the face get
+         these. The three pass the dataviz checks together (pairs=all) on this surface. -->
+    <color name="viz_hips">#257DE0</color>
+    <color name="viz_face">#D6337A</color>
     <color name="viz_grid">#ECEDE8</color>
     <color name="viz_axis">#DCDED7</color>
 
-    <!-- Swing replay (ImuTraceView) - pinned to its original look on purpose, so the
-         redesign never changes the replay visual. The red/blue faces and hip dots are
-         also what the on-screen legend describes. -->
-    <color name="replay_panel">#F5F6F8</color>
-    <color name="replay_level_line">#C9CED5</color>
-    <color name="replay_face_red">#EE9DA2</color>
-    <color name="replay_face_blue">#9BBCE6</color>
-    <color name="replay_belt_stroke">#4A525C</color>
-    <color name="replay_hip_left">#2D62B0</color>
-    <color name="replay_hip_right">#C8202B</color>
-    <color name="replay_forward_line">#15181C</color>
-    <color name="replay_label">#959CA6</color>
+    <!-- One identity color per player (avatar, Compare bars and lines), kept for good.
+         Any three can share a chart, so every pair, not just neighbors, passes the
+         dataviz checks on this mode's surface (validate_palette.js pairs=all). -->
+    <color name="player_1">#3769CE</color>
+    <color name="player_2">#E00A4A</color>
+    <color name="player_3">#2EA49A</color>
+    <color name="player_4">#CF8418</color>
+    <color name="player_5">#76326D</color>
+    <color name="player_6">#1E7311</color>
+    <!-- A player's own average line: neutral, and clear of all six colors above. -->
+    <color name="compare_average">#1C1F24</color>
 
     <!-- Standard Colors -->
     <color name="black">#FF000000</color>

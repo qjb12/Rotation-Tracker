@@ -77,6 +77,17 @@ class CountdownRingView @JvmOverloads constructor(
         }
     }
 
+    /**
+     * Hands-free mode while settling at address: ticks fill as the still hold builds
+     * (driven by the sensor's reported progress, so no animation of its own).
+     */
+    fun showProgress(fraction: Float) {
+        stopAnimators()
+        active = false
+        progress = fraction.coerceIn(0f, 1f)
+        invalidate()
+    }
+
     /** All ticks lit and pulsing -- calibrating / capturing. */
     fun showActive() {
         stopAnimators()

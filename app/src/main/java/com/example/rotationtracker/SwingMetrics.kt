@@ -1,7 +1,6 @@
 package com.example.rotationtracker
 
 import java.util.concurrent.ConcurrentHashMap
-import kotlin.math.abs
 
 /**
  * Swaps the sensor's X and Y axes (both accel and gyro) to correct for how the IMU
@@ -11,37 +10,120 @@ import kotlin.math.abs
  * products, Rodrigues' formula) assumes a right-handed frame, so skipping that
  * would make turn (yaw) rotate the wrong direction. Shared by MainActivity's live
  * capture path and SwingMetrics' history-derived stats so both apply the same fix.
+ * Hip sensor only: the club sensor works its frame out from calibration instead.
  */
 fun swapXAndYAxes(samples: List<ImuSample>): List<ImuSample> = samples.map { s ->
     s.copy(ax = s.ay, ay = s.ax, az = -s.az, gx = s.gy, gy = s.gx, gz = -s.gz)
 }
 
 /**
- * Derived per-swing stats for history/progression views. Computing peak turn means
- * re-parsing and re-estimating a whole trace, so results are cached by file path --
- * history files are never edited in place, only written once or deleted, so there's
- * no invalidation to worry about.
+ * Derived per-swing results for history/progression/compare views, for either sensor.
+ * Analyzing a swing means re-parsing and re-estimating a whole trace, so results are
+ * cached by file path -- history files are never edited in place, only written once or
+ * deleted, so there's no invalidation to worry about. Everything goes through
+ * SwingAnalysis / ClubSwingAnalysis, so history numbers always match what the replay
+ * screen shows for the same swing.
  */
 object SwingMetrics {
+    private class Digest(
+        val summary: SwingSummary,
+        val curve: SwingCurve?,
+        /** Null when the file held no samples at all, or for the other sensor. */
+        val hipQuality: SwingAnalysis.Quality? = null,
+        val clubQuality: ClubSwingAnalysis.Quality? = null,
+        /** The hip clip's lean from the stand-up reading; null if the swing was recorded without one. */
+        val mountLeanDeg: Float? = null,
+        /** The club sensor's angle off the shaft from the upright reading; null without one. */
+        val shaftOffAxisDeg: Float? = null
+    )
+
     // Concurrent: live captures compute stats on the Wi-Fi callback thread while the
     // history screen reads the same cache on the main thread.
-    private val peakTurnCache = ConcurrentHashMap<String, Float>()
+    private val cache = ConcurrentHashMap<String, Digest>()
 
-    /** The deepest point of the backswing -- the highest turn angle reached during the swing. */
-    fun peakTurnDeg(entry: SwingHistoryEntry): Float {
-        return peakTurnCache.getOrPut(entry.file.path) {
-            val samples = swapXAndYAxes(ImuCsvParser.parse(entry.file.readText()))
-            if (samples.isEmpty()) return@getOrPut 0f
-            val matrices = OrientationEstimator.estimate(samples)
-            matrices.maxOf { OrientationEstimator.eulerAnglesDeg(it)[1] }
+    private val emptyHip = Digest(SwingAnalysis.Summary(0f, null, null, null, null, null, null, null, null, null, null, null), null)
+
+    private val emptyClub = Digest(ClubSwingAnalysis.EMPTY_SUMMARY, null)
+
+    private fun digestFor(entry: SwingHistoryEntry): Digest =
+        cache.getOrPut(entry.file.path) {
+            val raw = entry.file.readText()
+            when (entry.kind) {
+                SensorKind.HIP -> {
+                    val samples = swapXAndYAxes(ImuCsvParser.parse(raw))
+                    if (samples.isEmpty()) return@getOrPut emptyHip
+                    val mount = BodyMount.fromCsv(raw)
+                    digestOf(SwingAnalysis.analyze(samples, OrientationEstimator.estimate(samples), mount), mount)
+                }
+                SensorKind.CLUB -> {
+                    val samples = ImuCsvParser.parse(raw)
+                    if (samples.isEmpty()) return@getOrPut emptyClub
+                    val mount = ClubMount.fromCsv(raw)
+                    val analysis = ClubSwingAnalysis.analyze(
+                        samples, OrientationEstimator.estimate(samples), mount, ClubCatalog.lengthMeters(entry.club)
+                    )
+                    digestOf(analysis, mount)
+                }
+            }
         }
-    }
+
+    private fun digestOf(analysis: SwingAnalysis, mount: BodyMount?) =
+        Digest(analysis.summary, SwingCurve.of(analysis), hipQuality = analysis.quality, mountLeanDeg = mount?.leanDeg)
+
+    private fun digestOf(analysis: ClubSwingAnalysis, mount: ClubMount?) =
+        Digest(analysis.summary, SwingCurve.of(analysis), clubQuality = analysis.quality, shaftOffAxisDeg = mount?.offAxisDeg)
+
+    fun summaryFor(entry: SwingHistoryEntry): SwingSummary = digestFor(entry).summary
+
+    /** This swing's traces for overlaying; null if there was no clear swing in it. */
+    fun curveFor(entry: SwingHistoryEntry): SwingCurve? = digestFor(entry).curve
 
     /**
-     * Fastest hip rotation during the swing, in deg/s. Turn is rotation about the
-     * belt's Y axis (see MainActivity.seekTo), so this is the peak |gy| of samples
-     * that have already been through swapXAndYAxes.
+     * The one number each history row and club card leads with: peak turn for the hips,
+     * estimated club speed for the club. Null when the swing didn't have one.
      */
-    fun peakTurnRateDegPerSec(axisCorrectedSamples: List<ImuSample>): Float =
-        axisCorrectedSamples.maxOfOrNull { abs(it.gy) } ?: 0f
+    fun headlineFor(entry: SwingHistoryEntry): Float? = headlineOf(summaryFor(entry))
+
+    fun headlineOf(summary: SwingSummary): Float? = when (summary) {
+        is SwingAnalysis.Summary -> summary.peakTurnDeg
+        is ClubSwingAnalysis.Summary -> summary.clubSpeedMph
+        else -> null
+    }
+
+    /** Everything the data export lists for one hip recording. */
+    fun exportedFor(entry: SwingHistoryEntry, player: String): ExportedSwing {
+        val digest = digestFor(entry)
+        return ExportedSwing(
+            player = player,
+            club = entry.club,
+            timestampMillis = entry.timestampMillis,
+            durationMs = entry.durationMs,
+            summary = digest.summary as SwingAnalysis.Summary,
+            quality = digest.hipQuality,
+            mountLeanDeg = digest.mountLeanDeg
+        )
+    }
+
+    /** Everything the data export lists for one club recording. */
+    fun exportedClubFor(entry: SwingHistoryEntry, player: String): ExportedClubSwing {
+        val digest = digestFor(entry)
+        return ExportedClubSwing(
+            player = player,
+            club = entry.club,
+            timestampMillis = entry.timestampMillis,
+            durationMs = entry.durationMs,
+            summary = digest.summary as ClubSwingAnalysis.Summary,
+            quality = digest.clubQuality,
+            shaftOffAxisDeg = digest.shaftOffAxisDeg
+        )
+    }
+
+    /** Seeds the cache with a swing that was just analyzed, so it isn't re-parsed. */
+    fun remember(entry: SwingHistoryEntry, analysis: SwingAnalysis, mount: BodyMount?) {
+        cache[entry.file.path] = digestOf(analysis, mount)
+    }
+
+    fun remember(entry: SwingHistoryEntry, analysis: ClubSwingAnalysis, mount: ClubMount?) {
+        cache[entry.file.path] = digestOf(analysis, mount)
+    }
 }
