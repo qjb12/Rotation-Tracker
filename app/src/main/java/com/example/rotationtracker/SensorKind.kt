@@ -20,16 +20,17 @@ enum class SensorKind(
     CLUB("club", "HipSensor-club", "Club sensor", "Club", "firmware/ClubSensor");
 
     companion object {
-        /** Each sensor's own fallback network: its password and its address on it. */
-        const val PASSWORD = "your-sensor-password"
+        /** Each sensor's own fallback network: its password (from .env) and its address on it. */
+        const val PASSWORD = BuildConfig.SENSOR_AP_PASS
         const val BASE_URL = "http://192.168.4.1"
 
         /**
-         * The phone hotspot both sensors look for during their first minute switched on
-         * (hardcoded in the firmware). On it, the phone reaches both sensors at once.
+         * The phone hotspot both sensors look for during their first minute switched on.
+         * On it, the phone reaches both sensors at once. From .env, which the build also
+         * writes out for the firmware (secrets.h).
          */
-        const val HOTSPOT_SSID = "your-hotspot-name"
-        const val HOTSPOT_PASS = "your-hotspot-password"
+        const val HOTSPOT_SSID = BuildConfig.HOTSPOT_SSID
+        const val HOTSPOT_PASS = BuildConfig.HOTSPOT_PASS
 
         /** The kind a /status "unit" names; firmware without the field is the hip sensor. */
         fun fromUnit(unit: String?): SensorKind = values().firstOrNull { it.unitName == unit } ?: HIP

@@ -4,9 +4,9 @@
  *
  * NETWORK
  *   For its first HOTSPOT_WAIT_MS (a minute) after power-on the sensor looks for the
- *   PHONE'S HOTSPOT ("your-hotspot-name" / "your-hotspot-password"), so both sensors and the phone share
- *   one network and the phone keeps its internet. Set the phone hotspot to that name
- *   and password, on 2.4 GHz ("extend/maximise compatibility"): the ESP32-S3 can't
+ *   PHONE'S HOTSPOT (name and password from secrets.h), so both sensors and the phone
+ *   share one network and the phone keeps its internet. Set the phone hotspot to that
+ *   name and password, on 2.4 GHz ("extend/maximise compatibility"): the ESP32-S3 can't
  *   see 5 GHz.
  *
  *   The phone hands out the address; the app finds each sensor by asking every
@@ -17,7 +17,7 @@
  *   No hotspot within the minute: it starts its own network exactly as before (the app
  *   joins it; one sensor at a time). Turn the sensor off and on to look again.
  *       hip:  SSID HipSensor-AP     club: SSID HipSensor-club
- *       PASS: your-sensor-password             base URL: http://192.168.4.1
+ *       PASS: from secrets.h        base URL: http://192.168.4.1
  *
  * BOTH SENSORS: THE HIPS LEAD (ESP-NOW, a direct radio packet alongside WiFi)
  *   Both units need to be on the same channel: the same hotspot, or both on their own
@@ -109,6 +109,7 @@
 #include <esp_attr.h>
 #include <stdarg.h>
 #include <math.h>
+#include "secrets.h"                 // missing? Fill in .env and build the app: that writes it here
 
 // ---------- CONFIG ----------
 #define UNIT_CLUB 0                  // 1 = club sensor, 0 = hip sensor
@@ -130,12 +131,12 @@
   #define GYRO_DPS    2000
   #define GYRO_UNITS_PER_DPS   16.0f              // int16 -> +-2047 deg/s
 #endif
-#define AP_PASS "your-sensor-password"          // fallback network password, min 8 chars for WPA2
+#define AP_PASS SECRET_SENSOR_AP_PASS // fallback network password, min 8 chars for WPA2
 #define AP_CHANNEL 1                 // both fallback networks on one channel so ESP-NOW sync still works
 
 // Phone hotspot (set the hotspot to 2.4 GHz). Same on both units.
-#define HOTSPOT_SSID    "your-hotspot-name"
-#define HOTSPOT_PASS    "your-hotspot-password"
+#define HOTSPOT_SSID    SECRET_HOTSPOT_SSID
+#define HOTSPOT_PASS    SECRET_HOTSPOT_PASS
 #define HOTSPOT_WAIT_MS 60000        // a minute after power-on, then the sensor's own network
 #define HOSTNAME        "hipsensor-" UNIT_NAME    // -> hipsensor-hip.local / hipsensor-club.local
 

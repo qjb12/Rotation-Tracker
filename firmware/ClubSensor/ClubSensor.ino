@@ -7,9 +7,9 @@
  *
  * Boots straight into WiFi AP mode. The app joins the hotspot and talks HTTP.
  *
- * AP credentials (hardcoded in the app, which picks the network for the sensor chosen):
+ * AP credentials (the app has the same ones, and picks the network for the sensor chosen):
  *     SSID: HipSensor-club (club unit) / HipSensor-AP (hip unit)
- *     PASS: your-sensor-password     base URL: http://192.168.4.1
+ *     PASS: from secrets.h     base URL: http://192.168.4.1
  *
  * Strap it along the shaft, just below the grip. On connect the app asks for the club
  * held straight up (grip at the top, clubhead on the ground) and still: that reading
@@ -79,6 +79,7 @@
 #include <esp_attr.h>
 #include <stdarg.h>
 #include <math.h>
+#include "secrets.h"                 // missing? Fill in .env and build the app: that writes it here
 
 // ---------- CONFIG ----------
 #define UNIT_CLUB 1                  // 1 = club sensor, 0 = hip sensor
@@ -100,7 +101,7 @@
   #define GYRO_DPS    2000
   #define GYRO_UNITS_PER_DPS   16.0f              // int16 -> +-2047 deg/s
 #endif
-#define AP_PASS "your-sensor-password"          // min 8 chars for WPA2
+#define AP_PASS SECRET_SENSOR_AP_PASS // min 8 chars for WPA2
 
 // Sampling: one sample per millisecond.
 #define RING_SAMPLES   4096          // ~4.1 s of rolling history

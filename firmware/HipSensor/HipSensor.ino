@@ -4,8 +4,8 @@
  *
  * Boots straight into WiFi AP mode. The app joins the hotspot and talks HTTP.
  *
- * AP credentials (hardcoded in the app):
- *     SSID: HipSensor-AP     PASS: your-sensor-password     base URL: http://192.168.4.1
+ * AP credentials (the app has the same ones):
+ *     SSID: HipSensor-AP     PASS: from secrets.h     base URL: http://192.168.4.1
  *
  * HOW HANDS-FREE MODE WORKS
  *   1. A sampler task reads the IMU at a fixed 1 kHz, forever, into a rolling buffer.
@@ -62,6 +62,7 @@
 #include <esp_attr.h>
 #include <stdarg.h>
 #include <math.h>
+#include "secrets.h"                 // missing? Fill in .env and build the app: that writes it here
 
 // ---------- CONFIG ----------
 #define I2C_SDA 10
@@ -69,7 +70,7 @@
 #define I2C_HZ  400000
 
 #define AP_SSID "HipSensor-AP"
-#define AP_PASS "your-sensor-password"          // min 8 chars for WPA2
+#define AP_PASS SECRET_SENSOR_AP_PASS // min 8 chars for WPA2
 
 // Sampling: one sample per millisecond.
 #define RING_SAMPLES   4096          // ~4.1 s of rolling history

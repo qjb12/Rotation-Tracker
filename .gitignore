@@ -13,3 +13,9 @@
 .externalNativeBuild
 .cxx
 local.properties
+
+# Private values, and the firmware header the build generates from them
+.env
+.env.*
+!.env.example
+secrets.h

@@ -38,7 +38,7 @@
 #define CHARACTERISTIC_UUID "beb5483e-36e1-4688-b7f5-ea07361b26a8"
 
 #define AP_SSID "HipSensor-AP"
-#define AP_PASS "your-sensor-password"          // min 8 chars for WPA2
+#define AP_PASS "your-sensor-password" // min 8 chars for WPA2
 // ----------------------------
 
 Adafruit_ISM330DHCX imu;

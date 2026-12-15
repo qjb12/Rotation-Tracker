@@ -3,9 +3,56 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
+// Private values come from .env in the project root (see .env.example), or from environment
+// variables of the same names, which win. The app gets them through BuildConfig, and the
+// sensors through a secrets.h generated next to each sketch, so the two always match.
+val secretKeys = listOf("HOTSPOT_SSID", "HOTSPOT_PASS", "SENSOR_AP_PASS")
+
+val dotEnv: Map<String, String> =
+    providers.fileContents(rootProject.layout.projectDirectory.file(".env")).asText.orNull.orEmpty()
+        .removePrefix("﻿")
+        .lines()
+        .map { it.trim() }
+        .filter { it.isNotEmpty() && !it.startsWith("#") && '=' in it }
+        .associate { it.substringBefore('=').trim() to it.substringAfter('=').trim() }
+
+val secrets: Map<String, String> = secretKeys.associateWith { key ->
+    providers.environmentVariable(key).orNull ?: dotEnv[key].orEmpty()
+}
+val missingSecrets = secrets.filterValues { it.isEmpty() }.keys
+
+/** [value] as a string literal, for Java and C alike. */
+fun quoted(value: String) = "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
+
+// Without them the app still builds (tests and the Preview player need no sensors), but
+// it can't join any.
+if (missingSecrets.isNotEmpty()) {
+    logger.warn("Not set: ${missingSecrets.joinToString()}. Copy .env.example to .env and fill it in, or the app can't connect to the sensors.")
+}
+
+val generateFirmwareSecrets by tasks.registering {
+    description = "Writes secrets.h next to each sensor sketch, from .env."
+    val header = buildString {
+        appendLine("// Generated from .env by the app's Gradle build. Don't edit or commit.")
+        appendLine("#pragma once")
+        secrets.forEach { (key, value) -> appendLine("#define SECRET_$key ${quoted(value)}") }
+    }
+    val complete = missingSecrets.isEmpty()
+    val targets = listOf("HipSensor", "ClubSensor").map { rootProject.file("firmware/$it/secrets.h") }
+    inputs.property("header", header)
+    outputs.files(targets)
+    onlyIf { complete }
+    doLast { targets.forEach { it.writeText(header) } }
+}
+tasks.named("preBuild") { dependsOn(generateFirmwareSecrets) }
+
 android {
     namespace = "com.example.rotationtracker"
     compileSdk = 34
+
+    buildFeatures {
+        buildConfig = true
+    }
 
     defaultConfig {
         applicationId = "com.example.rotationtracker"
@@ -13,6 +60,8 @@ android {
         targetSdk = 34
         versionCode = 1
         versionName = "1.0"
+
+        secrets.forEach { (key, value) -> buildConfigField("String", key, quoted(value)) }
     }
 
     buildTypes {
