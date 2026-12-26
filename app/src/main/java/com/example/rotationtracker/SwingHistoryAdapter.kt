@@ -14,7 +14,7 @@ import java.util.Locale
 
 /**
  * One club's bucket of swings in the history list, plus whether it's expanded. The
- * headline is each sensor's lead number: peak turn for the hips, club speed for the club.
+ * headline is each sensor's lead number: peak turn for the hips, peak shaft speed for the club.
  */
 data class ClubGroup(
     val club: String,
@@ -32,12 +32,12 @@ data class ClubGroup(
 object Headline {
     fun label(kind: SensorKind) = when (kind) {
         SensorKind.HIP -> "Avg peak turn"
-        SensorKind.CLUB -> "Avg club speed"
+        SensorKind.CLUB -> "Avg shaft speed"
     }
 
     fun format(kind: SensorKind, value: Float?): String = when {
         value == null -> "—"
-        kind == SensorKind.CLUB -> String.format("%.0f mph", value)
+        kind == SensorKind.CLUB -> String.format("%,.0f°/s", value)
         else -> String.format("%.0f°", value)
     }
 }

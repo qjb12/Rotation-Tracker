@@ -75,21 +75,13 @@ object SwingExport {
     )
 
     private val clubMetrics = listOf<Metric<ClubSwingAnalysis.Summary>>(
-        Metric("club_speed_mph", "estimated clubhead speed at impact: shaft speed x (club length + ${fmt(ClubSwingAnalysis.EFFECTIVE_ARM_M, 2)} m)", 1) { it.clubSpeedMph },
-        Metric("shaft_speed_at_impact_dps", "how fast the shaft was swinging at impact", 0) { it.shaftSpeedAtImpactDps },
         Metric("peak_shaft_speed_dps", "fastest the shaft swung in the downswing", 0) { it.peakShaftSpeedDps },
         Metric("peak_before_impact_ms", "how long before impact the shaft peaked (+ = early, speed bled off)", 0) { it.peakSpeedBeforeImpactMs?.toFloat() },
-        Metric("face_at_impact_deg", "face direction at impact against its address aim (+ = open, - = closed)", 1) { it.faceAtImpactDeg },
-        Metric("face_open_at_top_deg", "face roll about the shaft from address to the top (+ = opened)", 1) { it.faceRotationAtTopDeg },
-        Metric("face_closure_deg", "face roll from the top to impact (+ = closed by that much)", 1) { it.faceClosureDeg },
-        Metric("peak_closure_rate_dps", "fastest the face closed in the downswing", 0) { it.peakClosureRateDps },
         Metric("backswing_arc_deg", "clubhead's angle around the hands at the top, face-on (270 = about parallel)", 1) { it.backswingArcDeg },
         Metric("backswing_ms", "time from takeaway to the top", 0) { it.backswingMs?.toFloat() },
         Metric("downswing_ms", "time from the top to impact", 0) { it.downswingMs?.toFloat() },
         Metric("tempo_ratio", "backswing_ms / downswing_ms", 2) { it.tempoRatio },
         Metric("shaft_at_top_deg", "clubhead against the hands at the top (+ = short of parallel, - = past it)", 1) { it.shaftAtTopDeg },
-        Metric("shaft_lean_at_impact_deg", "shaft lean at impact against address (+ = hands further ahead)", 1) { it.shaftLeanAtImpactDeg },
-        Metric("shaft_angle_change_deg", "shaft angle from the ground at impact against address (+ = more upright)", 1) { it.shaftAngleChangeAtImpactDeg },
         Metric("address_shaft_angle_deg", "shaft angle from the ground at address", 1) { it.addressShaftAngleDeg },
         Metric("backswing_plane_deg", "tilt of the plane the shaft swings in going back, from the ground", 1) { it.backswingPlaneDeg },
         Metric("downswing_plane_deg", "the same coming down", 1) { it.downswingPlaneDeg },
@@ -149,8 +141,8 @@ object SwingExport {
         if (clubSwings.isNotEmpty()) {
             line("#")
             line("# CLUB SENSOR (tables club_swing_counts, club_averages, club_recordings): strapped to the shaft, 1 kHz IMU.")
-            line("# Face numbers are against the face's aim at address (soled square), so + = open, - = closed")
-            line("# for either hand. Club speed is an estimate from shaft rotation and the club's standard length.")
+            line("# Face angle, clubhead speed and shaft lean at impact are left out: the sensor can't measure them")
+            line("# closely enough. Shaft speed is the shaft's own rotation; compare it between swings with one club.")
             line("# A recording counts if the club swung back at least ${fmt(ClubSwingAnalysis.MIN_SWING_ARC_DEG, 0)} deg and came back down through impact.")
             line("#")
             line("# Metrics:")
@@ -158,8 +150,8 @@ object SwingExport {
             line("#")
             line("# Data-quality columns (club_recordings table), beyond the hip ones above:")
             line("#   frame_issue: why there's no swing frame (NO_GRAVITY = no still 1 g at address, SHAFT_VERTICAL = shaft upright at address)")
-            line("#   shaft_from_reading: the shaft axis came from the upright check; no = guessed from the nearest sensor axis")
-            line("#   shaft_off_axis_deg: how far the sensor sat off the shaft in the upright check")
+            line("#   shaft_from_reading: the shaft axis came from the twirl on connect; no = guessed from the nearest sensor axis")
+            line("#   shaft_off_axis_deg: how far the sensor sat off the shaft in that twirl")
             line("#   impact_from: STRIKE = the ball strike's shock in the gyro; SHAFT_RETURN = no strike found (practice swing), shaft back at address")
             line("#   accel_clipped_ms: time the accelerometer sat at its 16 g limit (normal in the downswing; nothing relies on it there)")
         }

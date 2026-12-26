@@ -27,7 +27,7 @@ import kotlin.math.sqrt
 /**
  * Drill-down from a history club card's trend tile: one club's trends over time, for
  * whichever metric is selected. Hip sensor: peak turn, peak hip speed, setup forward
- * bend. Club sensor: club speed, face at impact, tempo.
+ * bend. Club sensor: tempo, peak shaft speed, plane shift.
  */
 class SwingProgressionActivity : AppCompatActivity() {
 
@@ -72,18 +72,18 @@ class SwingProgressionActivity : AppCompatActivity() {
     )
 
     private fun clubMetrics() = listOf(
-        Metric("Club speed", "Average club speed (est.)", "Club speed by swing", " mph", 0, 4f, "Fastest", highest) {
-            (it as? ClubSwingAnalysis.Summary)?.clubSpeedMph
-        },
-        // Signed: + open, - closed. The best one is the squarest.
-        Metric("Face", "Average face at impact", "Face at impact by swing (+ open)", "°", 1, 4f, "Squarest",
-            { values -> values.indices.minBy { abs(values[it]) } }) {
-            (it as? ClubSwingAnalysis.Summary)?.faceAtImpactDeg
-        },
         // The classic 3:1; the best one is the closest to it.
         Metric("Tempo", "Average tempo", "Tempo (backswing : downswing)", ":1", 1, 0.8f, "Closest to 3:1",
             { values -> values.indices.minBy { abs(values[it] - 3f) } }) {
             (it as? ClubSwingAnalysis.Summary)?.tempoRatio
+        },
+        Metric("Shaft speed", "Average peak shaft speed", "Peak shaft speed by swing", "°/s", 0, 40f, "Fastest", highest) {
+            (it as? ClubSwingAnalysis.Summary)?.peakShaftSpeedDps
+        },
+        // Signed: + steeper coming down, - flatter. The best one is the closest to on plane.
+        Metric("Plane shift", "Average plane shift", "Plane shift by swing (+ steeper)", "°", 0, 4f, "Most on plane",
+            { values -> values.indices.minBy { abs(values[it]) } }) {
+            (it as? ClubSwingAnalysis.Summary)?.planeShiftDeg
         }
     )
 
@@ -151,7 +151,7 @@ class SwingProgressionActivity : AppCompatActivity() {
     }
 
     /**
-     * Value + unit. "°" sits inline; longer units ("°/s", "mph") are set smaller and
+     * Value + unit. "°" sits inline; longer units ("°/s") are set smaller and
      * quieter so a big number doesn't drag a big unit along with it. [extra] adds
      * decimals for list rows and spreads, never past two.
      */
@@ -170,7 +170,7 @@ class SwingProgressionActivity : AppCompatActivity() {
     /** Angles get a tenth in lists; speeds stay whole; ratios get hundredths. */
     private fun number(value: Float, extra: Int): String {
         val decimals = when (metric.unit) {
-            "°/s", " mph" -> metric.decimals
+            "°/s" -> metric.decimals
             "°" -> (metric.decimals + extra).coerceAtMost(1)
             else -> (metric.decimals + extra).coerceAtMost(2)
         }

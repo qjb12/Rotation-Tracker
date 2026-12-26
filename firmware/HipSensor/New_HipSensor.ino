@@ -58,16 +58,42 @@
  *   golfer stand up straight and still and keeps that reading: gravity then runs
  *   along the pelvis' long axis, so it shows how the clip leans on the belt.
  *
+ * ACCELEROMETER CALIBRATION (6-position, per-axis offset and scale)
+ *   Every gravity-based number in the app (address "up", shaft and lie angles, shaft
+ *   lean, plane steepness, hip bend and height) assumes the accelerometer reads true;
+ *   ~17 mg of offset is ~1 deg of tilt. The box is rested still on a table in six
+ *   poses, each axis straight up and then straight down:
+ *       pose 0: +X up   1: -X up   2: +Y up   3: -Y up   4: +Z up   5: -Z up
+ *   GET /accelcal?pose=N waits (up to ACCEL_POSE_WAIT_MS) for a full second of still
+ *   blocks that all start after the request, and keeps their average raw reading for
+ *   that pose. It's turned down if the box wasn't still, the reading isn't ~1 g, or
+ *   the wrong side (or no side) is straight up. GET /accelcal?solve=1 needs all six:
+ *       offset = (up + down) / 2        scale = (up - down) / (2 g)
+ *       corrected = (raw - offset) / scale
+ *   checks them against ACCEL_CAL_MAX_OFFSET and the ACCEL_CAL_SCALE_ limits, saves
+ *   them to NVS (Preferences namespace "accelcal") and applies them from then on, also
+ *   after a restart. GET /accelcal?clear=1 erases them and goes back to raw readings.
+ *   The correction is applied in the sampler straight after reading the IMU, so the
+ *   ring, stillness, "grav" and the CSV all carry corrected accel.
+ *
  * HTTP endpoints:
  *     GET /                -> info page
  *     GET /status          -> {"state":"off|settling|recording|reset","still_ms":..,"swing":N,
  *                              "hold_ms":..,"grav":[x,y,z],...,
+ *                              "accel_cal":{"ok":bool,"offset":[x,y,z],"scale":[x,y,z]},
  *                              "heap":..,"heap_min":..,"low_mem":bool,"bufs":"psram|internal",
  *                              "reset":"power_on|brownout|crash|watchdog|..."}
+ *     GET /accelcal?pose=0..5 | solve=1 | clear=1  -> accelerometer calibration (see above);
+ *                              always HTTP 200 with {"ok":bool,...,"reason":".."} on failure
  *     GET /auto?on=1|0     -> start / stop hands-free capture (returns status)
  *     GET /swing           -> CSV of the most recent swing (404 if none yet)
  *     GET /calibrate       -> manual mode: set the gyro bias from the latest still window
  *     GET /capture         -> manual mode: record now (with pre-roll), returns CSV
+ *     GET /motion?ms=3000&min=25 -> how the unit has been turning over the last ms (up to
+ *                              MOTION_MAX_MS), counting samples at min deg/s or more:
+ *                              {"ok":true,"ms":..,"spin_ms":..,"sum":[xx,xy,xz,yy,yz,zz],
+ *                              "acc":[x,y,z]}. "sum" adds up w w^T (deg/s, bias removed);
+ *                              the app finds the club's shaft and face lines from it live
  *     GET /log             -> plain-text event log (see SENSOR LOG below)
  *     GET /time            -> {"unit":..,"sync_us":..,"synced":bool,"local_us":..}
  *     GET /follow?on=1|0   -> club: record when the hip unit starts a swing (returns status)
@@ -83,7 +109,8 @@
  *     HH:mm:ss.SSS,ax,ay,az,gx,gy,gz     (accel m/s^2 WITH gravity, gyro deg/s bias-removed)
  *
  * Accel is never zeroed: the app measures posture (forward bend, lead-hip height)
- * against gravity. Only the gyro has its bias removed.
+ * against gravity. The gyro has its bias removed; the accel only has the stored
+ * 6-position calibration applied (when there is one), which keeps gravity in.
  *
  * ONE SKETCH, TWO SENSORS
  *   Set UNIT_CLUB below before flashing:
@@ -100,6 +127,7 @@
 #include <Adafruit_ISM330DHCX.h>
 #include <WiFi.h>
 #include <WebServer.h>
+#include <Preferences.h>
 #include <ESPmDNS.h>
 #include <esp_now.h>
 #include <esp_wifi.h>
@@ -151,6 +179,7 @@
 
 // Sampling: one sample per millisecond.
 #define RING_SAMPLES   4096          // ~4.1 s of rolling history
+#define MOTION_MAX_MS  3500          // /motion looks back at most this far (well inside the ring)
 #define PRE_MS          500          // still address kept from before recording starts
 // Recorded after the start: room for the start to reach the phone, the buzz to
 // reach the golfer, and the whole swing through the finish.
@@ -171,6 +200,17 @@
 #define RESET_SPEED_DPS  25.0f       // block-average rotation speed, or...
 #define RESET_STD_DPS     8.0f       // ...block wobble
 
+// Accelerometer calibration (see ACCELEROMETER CALIBRATION above).
+#define STANDARD_G            9.80665f
+#define ACCEL_CAL_BLOCKS        10       // a pose is the average of this many still blocks (1 s)
+#define ACCEL_POSE_WAIT_MS    5000       // ...which must come within this long of the request
+#define ACCEL_POSE_MIN_MS2     9.0f      // a resting reading's size must fall in this range
+#define ACCEL_POSE_MAX_MS2    10.6f
+#define ACCEL_POSE_AXIS_G      0.9f      // the pose's axis must carry at least this much of 1 g
+#define ACCEL_CAL_MAX_OFFSET   1.0f      // m/s^2, per axis
+#define ACCEL_CAL_SCALE_MIN    0.95f
+#define ACCEL_CAL_SCALE_MAX    1.05f
+
 // Below this much free internal RAM, WiFi and the web server start to struggle
 // (slow /status answers, failed swing downloads); /status then says "low_mem":true.
 #define LOW_HEAP_BYTES   40000
@@ -186,6 +226,8 @@
 // (GYRO_UNITS_PER_DPS is set per unit above, to cover that unit's gyro range)
 #define ACCEL_UNITS_PER_MS2 200.0f   // int16 -> +-163 m/s^2 (accel range is 16 g)
 // ----------------------------
+
+static_assert(ACCEL_CAL_BLOCKS <= ARM_BLOCKS, "a calibration pose is averaged from the recent-blocks window");
 
 Adafruit_ISM330DHCX imu;
 WebServer http(80);
@@ -241,6 +283,24 @@ uint32_t captureStart = 0, captureEnd = 0;
 float frozenBias[3];
 bool captureByHip = false;
 char captureId[24] = "";
+
+// Accelerometer calibration in use: corrected = (raw - accOff) * accInv. Owned by the
+// sampler; the HTTP side hands it a new one through accCalPending.
+float accOff[3] = {0, 0, 0};
+float accScale[3] = {1, 1, 1};
+float accInv[3] = {1, 1, 1};
+volatile bool accCalOk = false;          // a stored calibration is being applied
+volatile bool accCalPending = false;     // set by /accelcal: apply pendingOff/pendingScale
+float pendingOff[3], pendingScale[3];
+// One pose being measured: the HTTP handler sets accPoseRequest, the sampler answers.
+volatile int accPoseRequest = -1;        // 0..5, or -1 for none
+volatile bool accPoseFresh = false;      // just requested: count still blocks from now
+volatile bool accPoseDone = false;
+int accPoseBlocks = 0;                   // sampler: blocks since the request
+float accPoseResult[3];                  // average RAW reading (m/s^2) over the pose's second
+// HTTP side only: the poses measured so far, raw.
+float poseAcc[6][3];
+bool poseHave[6] = {false, false, false, false, false, false};
 
 // ---------------- sensor log ----------------
 // RTC_NOINIT: not cleared at boot, so the previous run's lines are still here after
@@ -702,6 +762,20 @@ void evaluateBlock() {
   recent[recentHead] = b;
   recentHead = (recentHead + 1) % ARM_BLOCKS;
 
+  // Accelerometer calibration pose: a full second of still blocks, every one of them
+  // started after the request (the first block after it is partly from before).
+  if (accPoseRequest >= 0 && !accPoseDone) {
+    if (accPoseFresh) { accPoseFresh = false; accPoseBlocks = 0; }
+    accPoseBlocks++;
+    if (accPoseBlocks > ACCEL_CAL_BLOCKS && streak >= ACCEL_CAL_BLOCKS) {
+      float m[3], acc[3];
+      recentMean(ACCEL_CAL_BLOCKS, m, acc);
+      // The blocks hold corrected accel: undo the calibration in use, back to raw.
+      for (int a = 0; a < 3; a++) accPoseResult[a] = acc[a] * accScale[a] + accOff[a];
+      accPoseDone = true;
+    }
+  }
+
   // A full still window = a fresh calibration.
   if (streak >= ARM_BLOCKS) {
     float m[3], acc[3];
@@ -728,7 +802,8 @@ void evaluateBlock() {
       state = ST_SETTLING;     // they've moved; the next still hold counts
       streak = 0;
     }
-  } else if (state == ST_SETTLING && autoMode && !followMode && streak >= ARM_BLOCKS) {
+  } else if (state == ST_SETTLING && autoMode && !followMode && accPoseRequest < 0 && streak >= ARM_BLOCKS) {
+    // (Not while a calibration pose is being measured: the box sits still on purpose.)
     startCapture(writeCount, false);  // calibrated from this hold; the app buzzes now
     logf("hands-free: held still %d ms, recording", ARM_MS);
   }
@@ -750,16 +825,29 @@ void samplerTask(void*) {
   for (;;) {
     vTaskDelayUntil(&lastWake, period);
 
+    if (accCalPending) {         // a new calibration from /accelcal (or cleared)
+      for (int k = 0; k < 3; k++) {
+        accOff[k] = pendingOff[k];
+        accScale[k] = pendingScale[k];
+        accInv[k] = 1.0f / pendingScale[k];
+      }
+      accCalPending = false;
+    }
+
     sensors_event_t a, g, t;
     imu.getEvent(&a, &g, &t);
     float gx = g.gyro.x * RAD_TO_DEG, gy = g.gyro.y * RAD_TO_DEG, gz = g.gyro.z * RAD_TO_DEG;
+    // Accelerometer calibration, before anything else sees the reading.
+    float ax = (a.acceleration.x - accOff[0]) * accInv[0];
+    float ay = (a.acceleration.y - accOff[1]) * accInv[1];
+    float az = (a.acceleration.z - accOff[2]) * accInv[2];
 
     uint32_t idx = writeCount;
     Packed& p = ring[idx % RING_SAMPLES];
     p.t_us = (uint32_t)esp_timer_get_time();
-    p.ax = pack(a.acceleration.x, ACCEL_UNITS_PER_MS2);
-    p.ay = pack(a.acceleration.y, ACCEL_UNITS_PER_MS2);
-    p.az = pack(a.acceleration.z, ACCEL_UNITS_PER_MS2);
+    p.ax = pack(ax, ACCEL_UNITS_PER_MS2);
+    p.ay = pack(ay, ACCEL_UNITS_PER_MS2);
+    p.az = pack(az, ACCEL_UNITS_PER_MS2);
     p.gx = pack(gx, GYRO_UNITS_PER_DPS);
     p.gy = pack(gy, GYRO_UNITS_PER_DPS);
     p.gz = pack(gz, GYRO_UNITS_PER_DPS);
@@ -768,7 +856,7 @@ void samplerTask(void*) {
     // Block accumulators (raw deg/s, bias included -- a constant bias has no wobble).
     bSum[0] += gx; bSum[1] += gy; bSum[2] += gz;
     bSq[0] += (double)gx * gx; bSq[1] += (double)gy * gy; bSq[2] += (double)gz * gz;
-    bAcc[0] += a.acceleration.x; bAcc[1] += a.acceleration.y; bAcc[2] += a.acceleration.z;
+    bAcc[0] += ax; bAcc[1] += ay; bAcc[2] += az;
 
     if (manualTrigger && state != ST_RECORDING) {
       manualTrigger = false;
@@ -789,6 +877,171 @@ void samplerTask(void*) {
   }
 }
 
+// ---------------- accelerometer calibration ----------------
+void sendJson(const String& body);       // in the HTTP section below
+
+// {"ok":bool,"offset":[x,y,z],"scale":[x,y,z]}: the calibration being applied.
+void accelCalJson(char* out, size_t size) {
+  snprintf(out, size, "{\"ok\":%s,\"offset\":[%.4f,%.4f,%.4f],\"scale\":[%.5f,%.5f,%.5f]}",
+           accCalOk ? "true" : "false", accOff[0], accOff[1], accOff[2], accScale[0], accScale[1], accScale[2]);
+}
+
+bool accelCalInLimits(const float off[3], const float scale[3]) {
+  for (int a = 0; a < 3; a++) {
+    if (!(fabsf(off[a]) <= ACCEL_CAL_MAX_OFFSET)) return false;     // also catches NaN
+    if (!(scale[a] >= ACCEL_CAL_SCALE_MIN && scale[a] <= ACCEL_CAL_SCALE_MAX)) return false;
+  }
+  return true;
+}
+
+// Hands a calibration to the sampler and waits (a millisecond or two) until it's in use.
+void applyAccelCal(const float off[3], const float scale[3], bool ok) {
+  for (int a = 0; a < 3; a++) { pendingOff[a] = off[a]; pendingScale[a] = scale[a]; }
+  accCalPending = true;
+  unsigned long start = millis();
+  while (accCalPending && millis() - start < 100) delay(1);
+  accCalOk = ok;
+}
+
+// setup(), before the sampler starts: the stored calibration, if any (and sane).
+void loadAccelCal() {
+  Preferences prefs;
+  float off[3], scale[3];
+  bool found = false;
+  if (prefs.begin("accelcal", true)) {     // fails (harmlessly) if never saved
+    found = prefs.getBytesLength("off") == sizeof(off) && prefs.getBytesLength("scale") == sizeof(scale) &&
+            prefs.getBytes("off", off, sizeof(off)) == sizeof(off) &&
+            prefs.getBytes("scale", scale, sizeof(scale)) == sizeof(scale);
+    prefs.end();
+  }
+  if (found && accelCalInLimits(off, scale)) {
+    for (int a = 0; a < 3; a++) { accOff[a] = off[a]; accScale[a] = scale[a]; accInv[a] = 1.0f / scale[a]; }
+    accCalOk = true;
+    logf("accel cal: offset [%.4f %.4f %.4f] m/s^2, scale [%.5f %.5f %.5f]",
+         off[0], off[1], off[2], scale[0], scale[1], scale[2]);
+  } else {
+    logf(found ? "accel cal: stored values out of range -- IGNORED, raw accelerometer"
+               : "accel cal: none stored -- raw accelerometer");
+  }
+}
+
+// Which face is straight up in a reading ("+X".."-Z"), or "" if none carries 0.9 g.
+const char* upFace(const float r[3]) {
+  static const char* names[6] = {"+X", "-X", "+Y", "-Y", "+Z", "-Z"};
+  int best = 0;
+  for (int a = 1; a < 3; a++) if (fabsf(r[a]) > fabsf(r[best])) best = a;
+  if (fabsf(r[best]) < ACCEL_POSE_AXIS_G * STANDARD_G) return "";
+  return names[best * 2 + (r[best] < 0 ? 1 : 0)];
+}
+
+void posesHave(char out[7]) {
+  for (int i = 0; i < 6; i++) out[i] = poseHave[i] ? '1' : '0';
+  out[6] = '\0';
+}
+
+// GET /accelcal?pose=0..5 | solve=1 | clear=1 (see ACCELEROMETER CALIBRATION at the top).
+// Always 200 + JSON, so the app sees the reason when something's turned down.
+void handleAccelCal() {
+  char buf[400], cal[160], have[7];
+  if (http.hasArg("clear")) {
+    Preferences prefs;
+    bool erased = prefs.begin("accelcal", false) && prefs.clear();
+    prefs.end();
+    const float off[3] = {0, 0, 0}, one[3] = {1, 1, 1};
+    applyAccelCal(off, one, false);
+    for (int i = 0; i < 6; i++) poseHave[i] = false;
+    logf("accel cal: CLEARED%s -- raw accelerometer", erased ? "" : " (nothing stored, or NVS refused)");
+    accelCalJson(cal, sizeof(cal));
+    snprintf(buf, sizeof(buf), "{\"ok\":true,\"accel_cal\":%s}", cal);
+
+  } else if (http.hasArg("solve")) {
+    posesHave(have);
+    if (strcmp(have, "111111") != 0) {
+      snprintf(buf, sizeof(buf), "{\"ok\":false,\"reason\":\"missing_poses\",\"have\":\"%s\"}", have);
+    } else {
+      float off[3], scale[3];
+      for (int a = 0; a < 3; a++) {
+        float up = poseAcc[a * 2][a], down = poseAcc[a * 2 + 1][a];
+        off[a] = (up + down) / 2;
+        scale[a] = (up - down) / (2 * STANDARD_G);
+      }
+      const char* problem = nullptr;
+      char axis = ' ';
+      for (int a = 0; a < 3 && !problem; a++) {
+        axis = "xyz"[a];
+        if (!(fabsf(off[a]) <= ACCEL_CAL_MAX_OFFSET)) problem = "offset_out_of_range";
+        else if (!(scale[a] >= ACCEL_CAL_SCALE_MIN && scale[a] <= ACCEL_CAL_SCALE_MAX)) problem = "scale_out_of_range";
+      }
+      if (!problem) {
+        // NVS writes pause the flash cache: the sampler misses a few ms here. Fine
+        // while the box sits on a table.
+        Preferences prefs;
+        bool saved = prefs.begin("accelcal", false) &&
+                     prefs.putBytes("off", off, sizeof(off)) == sizeof(off) &&
+                     prefs.putBytes("scale", scale, sizeof(scale)) == sizeof(scale);
+        prefs.end();
+        if (!saved) problem = "save_failed";
+      }
+      if (problem) {
+        logf("accel cal: solve REFUSED (%s, axis %c) offset [%.4f %.4f %.4f] scale [%.5f %.5f %.5f]",
+             problem, axis, off[0], off[1], off[2], scale[0], scale[1], scale[2]);
+        snprintf(buf, sizeof(buf),
+                 "{\"ok\":false,\"reason\":\"%s\",\"axis\":\"%c\",\"offset\":[%.4f,%.4f,%.4f],\"scale\":[%.5f,%.5f,%.5f]}",
+                 problem, axis, off[0], off[1], off[2], scale[0], scale[1], scale[2]);
+      } else {
+        applyAccelCal(off, scale, true);
+        for (int i = 0; i < 6; i++) poseHave[i] = false;   // the next calibration starts afresh
+        logf("accel cal: SAVED offset [%.4f %.4f %.4f] m/s^2, scale [%.5f %.5f %.5f]",
+             off[0], off[1], off[2], scale[0], scale[1], scale[2]);
+        accelCalJson(cal, sizeof(cal));
+        snprintf(buf, sizeof(buf), "{\"ok\":true,\"accel_cal\":%s}", cal);
+      }
+    }
+
+  } else if (http.hasArg("pose")) {
+    String ps = http.arg("pose");
+    if (ps.length() != 1 || ps[0] < '0' || ps[0] > '5') {
+      snprintf(buf, sizeof(buf), "{\"ok\":false,\"reason\":\"bad_pose\"}");
+    } else {
+      int pose = ps[0] - '0';
+      accPoseDone = false;
+      accPoseFresh = true;
+      accPoseRequest = pose;           // last: the sampler starts counting from here
+      unsigned long start = millis();
+      while (!accPoseDone && millis() - start < ACCEL_POSE_WAIT_MS) delay(5);
+      accPoseRequest = -1;
+      posesHave(have);
+      if (!accPoseDone) {
+        logf("accel cal: pose %d REFUSED -- not still within %d ms", pose, ACCEL_POSE_WAIT_MS);
+        snprintf(buf, sizeof(buf), "{\"ok\":false,\"pose\":%d,\"reason\":\"not_still\",\"have\":\"%s\"}", pose, have);
+      } else {
+        float r[3] = {accPoseResult[0], accPoseResult[1], accPoseResult[2]};
+        float norm = sqrtf(r[0] * r[0] + r[1] * r[1] + r[2] * r[2]);
+        int axis = pose / 2;
+        float sign = (pose % 2 == 0) ? 1.0f : -1.0f;
+        const char* reason = nullptr;
+        if (norm < ACCEL_POSE_MIN_MS2 || norm > ACCEL_POSE_MAX_MS2) reason = "bad_magnitude";
+        else if (sign * r[axis] < ACCEL_POSE_AXIS_G * STANDARD_G) reason = "wrong_side";
+        if (!reason) {
+          for (int a = 0; a < 3; a++) poseAcc[pose][a] = r[a];
+          poseHave[pose] = true;
+          posesHave(have);
+        }
+        logf("accel cal: pose %d %s [%.3f %.3f %.3f] |a| %.3f", pose, reason ? reason : "ok", r[0], r[1], r[2], norm);
+        snprintf(buf, sizeof(buf),
+                 "{\"ok\":%s,\"pose\":%d,%s%s%s\"acc\":[%.4f,%.4f,%.4f],\"norm\":%.4f,\"up\":\"%s\",\"have\":\"%s\"}",
+                 reason ? "false" : "true", pose,
+                 reason ? "\"reason\":\"" : "", reason ? reason : "", reason ? "\"," : "",
+                 r[0], r[1], r[2], norm, upFace(r), have);
+      }
+    }
+
+  } else {
+    snprintf(buf, sizeof(buf), "{\"ok\":false,\"reason\":\"bad_request\"}");
+  }
+  sendJson(String(buf));
+}
+
 // ---------------- HTTP ----------------
 // Health fields at the end: "heap" is free internal RAM now, "heap_min" the lowest
 // it has been since boot, "low_mem" whether WiFi is likely short of room, "bufs"
@@ -797,13 +1050,16 @@ String statusJson() {
   unsigned long freeHeap = heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
   int64_t diff = 0, spread = 0, ageMs = -1;
   bool synced = UNIT_CLUB ? syncEstimate(&diff, &spread, &ageMs) : true;   // the hip IS the clock
-  char buf[840];
+  char cal[160];
+  accelCalJson(cal, sizeof(cal));
+  char buf[1024];
   snprintf(buf, sizeof(buf),
     "{\"unit\":\"%s\",\"gyro_dps\":%d,\"net\":\"%s\",\"ip\":\"%s\","
     "\"sync\":{\"ok\":%s,\"master\":%s,\"spread_us\":%lld,\"age_ms\":%lld,\"packets\":%lu,\"espnow\":%s},"
     "\"state\":\"%s\",\"auto\":%s,\"follow\":%s,\"still_ms\":%lu,\"arm_ms\":%d,\"swing\":%lu,"
     "\"hold_ms\":%lu,\"grav\":[%.3f,%.3f,%.3f],"
     "\"bias\":[%.3f,%.3f,%.3f],\"bias_ok\":%s,\"wobble\":%.2f,\"rate\":1000,\"dropped\":%lu,"
+    "\"accel_cal\":%s,"
     "\"heap\":%lu,\"heap_min\":%lu,\"low_mem\":%s,\"bufs\":\"%s\",\"reset\":\"%s\"}",
     UNIT_NAME, GYRO_DPS, onHotspot ? "hotspot" : "own_ap",
     (onHotspot ? WiFi.localIP() : WiFi.softAPIP()).toString().c_str(),
@@ -812,7 +1068,7 @@ String statusJson() {
     stateName(state), autoMode ? "true" : "false", followMode ? "true" : "false", (unsigned long)stillMs, ARM_MS,
     (unsigned long)swingId, (unsigned long)holdMs, holdAcc[0], holdAcc[1], holdAcc[2],
     bias[0], bias[1], bias[2], biasValid ? "true" : "false",
-    lastWobble, (unsigned long)droppedSwings,
+    lastWobble, (unsigned long)droppedSwings, cal,
     freeHeap, (unsigned long)heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL),
     freeHeap < LOW_HEAP_BYTES ? "true" : "false",
     buffersInPsram ? "psram" : "internal", resetReason);
@@ -877,7 +1133,9 @@ void handleRoot() {
     "GET /follow?on=1|0 - club: record when the hip unit starts a swing\n"
     "GET /swing         - latest swing CSV\n"
     "GET /calibrate     - manual: gyro bias from the latest still window\n"
+    "GET /accelcal?pose=0..5|solve=1|clear=1 - 6-position accelerometer calibration\n"
     "GET /capture       - manual: record now + return CSV\n"
+    "GET /motion?ms=N&min=D - how it has been turning lately\n"
     "GET /log           - event log (survives restarts)\n"
     "GET /time          - shared clock now\n");
 }
@@ -946,6 +1204,38 @@ void handleCalibrate() {
   char buf[96];
   snprintf(buf, sizeof(buf), "{\"ok\":%s,\"still\":%s}",
            calibrateDone ? "true" : "false", calibrateWasStill ? "true" : "false");
+  sendJson(String(buf));
+}
+
+// How the unit has been turning lately, straight from the ring: the app polls this
+// while the golfer twirls and rocks the club. The sampler keeps writing meanwhile, but
+// MOTION_MAX_MS leaves it over half a second before it reaches the oldest sample read.
+void handleMotion() {
+  long ms = http.hasArg("ms") ? http.arg("ms").toInt() : 3000;
+  if (ms < 1) ms = 1;
+  if (ms > MOTION_MAX_MS) ms = MOTION_MAX_MS;
+  float minDps = http.arg("min").toFloat();
+  float min2 = minDps * minDps;
+  uint32_t end = writeCount;
+  uint32_t n = end < (uint32_t)ms ? end : (uint32_t)ms;
+  float b0 = bias[0], b1 = bias[1], b2 = bias[2];
+  double sum[6] = {0, 0, 0, 0, 0, 0}, acc[3] = {0, 0, 0};
+  uint32_t spin = 0;               // one sample per millisecond
+  for (uint32_t i = end - n; i != end; i++) {
+    const Packed& s = ring[i % RING_SAMPLES];
+    acc[0] += s.ax; acc[1] += s.ay; acc[2] += s.az;
+    float x = s.gx / GYRO_UNITS_PER_DPS - b0, y = s.gy / GYRO_UNITS_PER_DPS - b1, z = s.gz / GYRO_UNITS_PER_DPS - b2;
+    if (x * x + y * y + z * z < min2) continue;
+    spin++;
+    sum[0] += x * x; sum[1] += x * y; sum[2] += x * z;
+    sum[3] += y * y; sum[4] += y * z; sum[5] += z * z;
+  }
+  double k = n > 0 ? 1.0 / (n * ACCEL_UNITS_PER_MS2) : 0;
+  char buf[320];
+  snprintf(buf, sizeof(buf),
+    "{\"ok\":true,\"ms\":%lu,\"spin_ms\":%lu,\"sum\":[%.1f,%.1f,%.1f,%.1f,%.1f,%.1f],\"acc\":[%.3f,%.3f,%.3f]}",
+    (unsigned long)n, (unsigned long)spin, sum[0], sum[1], sum[2], sum[3], sum[4], sum[5],
+    acc[0] * k, acc[1] * k, acc[2] * k);
   sendJson(String(buf));
 }
 
@@ -1126,6 +1416,7 @@ void setup() {
   imu.setAccelDataRate(LSM6DS_RATE_1_66K_HZ);
   imu.setGyroDataRate(LSM6DS_RATE_1_66K_HZ);
   logf("IMU ready");
+  loadAccelCal();            // before the sampler starts, which applies it
 
   if (!startNetwork()) {
     logf("No network could be started. Halting.");
@@ -1138,7 +1429,9 @@ void setup() {
   http.on("/follow",    handleFollow);
   http.on("/swing",     handleSwing);
   http.on("/calibrate", handleCalibrate);
+  http.on("/accelcal",  handleAccelCal);
   http.on("/capture",   handleCapture);
+  http.on("/motion",    handleMotion);
   http.on("/log",       handleLog);
   http.on("/time",      handleTime);
   http.begin();

@@ -80,13 +80,13 @@ object SwingMetrics {
 
     /**
      * The one number each history row and club card leads with: peak turn for the hips,
-     * estimated club speed for the club. Null when the swing didn't have one.
+     * peak shaft speed for the club. Null when the swing didn't have one.
      */
     fun headlineFor(entry: SwingHistoryEntry): Float? = headlineOf(summaryFor(entry))
 
     fun headlineOf(summary: SwingSummary): Float? = when (summary) {
         is SwingAnalysis.Summary -> summary.peakTurnDeg
-        is ClubSwingAnalysis.Summary -> summary.clubSpeedMph
+        is ClubSwingAnalysis.Summary -> summary.peakShaftSpeedDps
         else -> null
     }
 

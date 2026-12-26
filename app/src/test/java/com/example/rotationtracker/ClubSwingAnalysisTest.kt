@@ -235,6 +235,32 @@ class ClubSwingAnalysisTest {
         assertEquals(square.faceClosureDeg!!, skewed.summary.faceClosureDeg!!, 1f)
     }
 
+    @Test
+    fun `the numbers shown hold up when the twirl is 2 degrees off`() {
+        val plan = Plan()
+        val truth = analyze(samples(plan), ClubMount.fromSensorReading(floatArrayOf(0f, 9.81f, 0f))).summary
+        // The shaft's line read 2 deg wrong, in each direction round it.
+        for (around in 0 until 360 step 30) {
+            val off = mulVec(rot(doubleArrayOf(0.0, 1.0, 0.0), around.toDouble()), doubleArrayOf(sin(Math.toRadians(2.0)), cos(Math.toRadians(2.0)), 0.0))
+            val mount = ClubMount.fromSensorReading(off.map { (it * 9.81).toFloat() }.toFloatArray())!!
+            val s = analyze(samples(plan), mount).summary
+            assertEquals("tempo, $around", truth.tempoRatio!!, s.tempoRatio!!, 0.15f)
+            assertEquals("peak speed, $around", truth.peakShaftSpeedDps!!, s.peakShaftSpeedDps!!, truth.peakShaftSpeedDps!! * 0.03f)
+            assertEquals("address, $around", truth.addressShaftAngleDeg!!, s.addressShaftAngleDeg!!, 2.1f)
+            assertEquals("back plane, $around", truth.backswingPlaneDeg!!, s.backswingPlaneDeg!!, 3f)
+            assertEquals("down plane, $around", truth.downswingPlaneDeg!!, s.downswingPlaneDeg!!, 3f)
+            assertEquals("plane shift, $around", truth.planeShiftDeg!!, s.planeShiftDeg!!, 3f)
+            assertEquals("top, $around", truth.shaftAtTopDeg!!, s.shaftAtTopDeg!!, 3f)
+        }
+    }
+
+    @Test
+    fun `two twirls compare by the angle between their lines, whichever way each points`() {
+        val a = ClubMount.fromSensorReading(floatArrayOf(0f, 9.81f, 0f))!!
+        val b = ClubMount.fromSensorReading(floatArrayOf((9.81 * sin(Math.toRadians(3.0))).toFloat(), (-9.81 * cos(Math.toRadians(3.0))).toFloat(), 0f))!!
+        assertEquals(3f, a.shaftAngleTo(b), 0.05f)
+    }
+
     /** The readings a sensor strapped on with [mount] gives: upright, then toe up (toe = -X for a right-hander's club). */
     private fun readings(mount: DoubleArray, side: Double = 1.0): Pair<FloatArray, FloatArray> {
         val upright = mulVec(transpose(mount), doubleArrayOf(0.0, 1.0, 0.0)).map { (it * 9.81).toFloat() }
@@ -334,6 +360,13 @@ class ClubSwingAnalysisTest {
         }
     }
 
+    private fun readTwirl(samples: List<ImuSample>) = ClubMount.readTwirl(ClubMount.Turning.of(samples, ClubMount.TWIRL_MIN_DPS))
+
+    private fun ClubMount.readRock(samples: List<ImuSample>) = readRock(ClubMount.Turning.of(samples, ClubMount.ROCK_MIN_DPS))
+
+    private fun shaftMount(mount: DoubleArray) =
+        ClubMount.fromSensorReading(ClubMount.readingFromAxis(shaftIn(mount).toFloats()))!!
+
     private fun twirl(axis: DoubleArray, peakDps: Double = 500.0, wobbleDps: Double = 0.0) = turning(axis, peakDps, wobbleDps)
 
     /** Angle between two lines (either way along each), degrees. */
@@ -346,70 +379,122 @@ class ClubSwingAnalysisTest {
     fun `a twirl finds the shaft's line through the sensor`() {
         val mount = mul(rot(doubleArrayOf(0.0, 1.0, 0.0), 40.0), rot(doubleArrayOf(1.0, 0.0, 0.0), 12.0))
         val shaft = shaftIn(mount)
-        val fit = ClubMount.shaftFromTwirl(twirl(shaft, wobbleDps = 60.0))
+        val fit = readTwirl(twirl(shaft, wobbleDps = 60.0))
 
         val axis = fit.axis!!
         assertEquals(0.0, lineAngle(axis, shaft), 1.5)
-        assertTrue(fit.purity > 0.95f)
+        assertEquals(1f, fit.progress, 0f)
         assertEquals(12f, ClubMount.fromSensorReading(ClubMount.readingFromAxis(axis))!!.offAxisDeg, 0.5f)
     }
 
     @Test
     fun `a twirl that wobbles or barely turns is refused`() {
-        val wobbly = ClubMount.shaftFromTwirl(twirl(doubleArrayOf(0.0, 1.0, 0.0), wobbleDps = 450.0))
+        val wobbly = readTwirl(twirl(doubleArrayOf(0.0, 1.0, 0.0), wobbleDps = 450.0))
         assertNull(wobbly.axis)
         assertFalse(wobbly.tooLittle)
+        assertEquals(ClubMount.MotionProblem.NO_CLEAR_AXIS, wobbly.problem)
+        assertEquals(0f, wobbly.progress, 0f)
 
-        val slow = ClubMount.shaftFromTwirl(twirl(doubleArrayOf(0.0, 1.0, 0.0), peakDps = 60.0))
+        val slow = readTwirl(twirl(doubleArrayOf(0.0, 1.0, 0.0), peakDps = 60.0))
         assertNull(slow.axis)
         assertTrue(slow.tooLittle)
 
-        val still = ClubMount.shaftFromTwirl((0..2000).map { ImuSample(it.toLong(), 0f, 0f, 9.81f, 0.3f, -0.2f, 0.1f) })
+        val still = readTwirl((0..2000).map { ImuSample(it.toLong(), 0f, 0f, 9.81f, 0.3f, -0.2f, 0.1f) })
         assertNull(still.axis)
         assertTrue(still.tooLittle)
     }
 
     /** The session's readings for a sensor strapped on with [mount], from the gyro alone: twirl, then rock. */
     private fun calibrate(mount: DoubleArray, side: Double = 1.0, flip: Double = 1.0): ClubMount {
-        val twirlAxis = ClubMount.shaftFromTwirl(twirl(shaftIn(mount).map { it * flip }.toDoubleArray())).axis!!
+        val twirlAxis = readTwirl(twirl(shaftIn(mount).map { it * flip }.toDoubleArray())).axis!!
         val shaftMount = ClubMount.fromSensorReading(ClubMount.readingFromAxis(twirlAxis))!!
-        val rock = ClubMount.rockFrom(turning(edgeIn(mount, side).map { it * flip }.toDoubleArray(), peakDps = 70.0, gravity = soled(mount, side)))
-        assertNull(shaftMount.rockProblem(rock))
+        val rock = shaftMount.readRock(turning(edgeIn(mount, side).map { it * flip }.toDoubleArray(), peakDps = 70.0, gravity = soled(mount, side)))
+        assertNull(rock.problem)
         return shaftMount.withRock(rock.axis!!)!!
     }
 
-    @Test
-    fun `a rock finds the leading edge`() {
-        val mount = mul(rot(doubleArrayOf(0.0, 1.0, 0.0), 40.0), rot(doubleArrayOf(1.0, 0.0, 0.0), 12.0))
-        val edge = edgeIn(mount)
-        val rock = ClubMount.rockFrom(turning(edge, peakDps = 60.0, wobbleDps = 10.0, gravity = soled(mount)))
+    /** The toe's line in sensor axes: square to the shaft and the target at address. */
+    private fun toeIn(mount: DoubleArray, side: Double = 1.0) =
+        cross(shaftIn(mount), atAddress(mount, doubleArrayOf(1.0, 0.0, 0.0), side))
 
-        assertEquals(0.0, lineAngle(rock.axis!!, edge), 1.5)
-        // At the lie angle (60 deg here) to the shaft.
-        assertEquals(60.0, lineAngle(rock.axis!!, shaftIn(mount)), 1.5)
+    @Test
+    fun `a rock finds the toe's line`() {
+        val mount = mul(rot(doubleArrayOf(0.0, 1.0, 0.0), 40.0), rot(doubleArrayOf(1.0, 0.0, 0.0), 12.0))
+        val rock = shaftMount(mount).readRock(turning(edgeIn(mount), peakDps = 60.0, wobbleDps = 10.0, gravity = soled(mount)))
+
+        assertEquals(0.0, lineAngle(rock.axis!!, toeIn(mount)), 1.5)
+        assertEquals(1f, rock.progress, 0f)
+    }
+
+    @Test
+    fun `a rock counts however the shaft twists with it`() {
+        val mount = mul(rot(doubleArrayOf(0.0, 1.0, 0.0), 40.0), rot(doubleArrayOf(1.0, 0.0, 0.0), 12.0))
+        val club = shaftMount(mount)
+        val shaft = shaftIn(mount)
+        // No twist at all (90 deg from the shaft, not the leading edge's 60).
+        val square = club.readRock(turning(toeIn(mount), peakDps = 60.0, gravity = soled(mount)))
+        assertNull(square.problem)
+        assertEquals(0.0, lineAngle(square.axis!!, toeIn(mount)), 1.5)
+
+        // The grip rolling in the hands, as fast as the rock and out of step with it.
+        val twisting = club.readRock(turning(edgeIn(mount), peakDps = 60.0, gravity = soled(mount)).map { s ->
+            val twist = if (s.tMs < 500) 0.0 else 60.0 * sin(2 * PI * 3.1 * s.tMs / 1000.0)
+            ImuSample(s.tMs, s.ax, s.ay, s.az, (s.gx + shaft[0] * twist).toFloat(),
+                (s.gy + shaft[1] * twist).toFloat(), (s.gz + shaft[2] * twist).toFloat())
+        })
+        assertNull(twisting.problem)
+        assertEquals(0.0, lineAngle(twisting.axis!!, toeIn(mount)), 2.0)
+
+        // A slow, gentle one, and one with the hands pressed forward.
+        assertNotNull(club.readRock(turning(edgeIn(mount), peakDps = 25.0, gravity = soled(mount))).axis)
+        val pressed = mulVec(transpose(orientation(Plan(), 1.0, mount, 0.0, leanDeg = 12.0)), doubleArrayOf(0.0, 0.0, 9.81))
+        assertNotNull(club.readRock(turning(edgeIn(mount), gravity = pressed, peakDps = 60.0)).axis)
     }
 
     @Test
     fun `a rock about the wrong line is refused`() {
         val mount = rot(doubleArrayOf(0.0, 1.0, 0.0), 30.0)
-        val shaftMount = ClubMount.fromSensorReading(ClubMount.readingFromAxis(shaftIn(mount).toFloats()))!!
+        val club = shaftMount(mount)
         val gravity = soled(mount)
-        fun problem(axis: DoubleArray, g: DoubleArray = gravity, peakDps: Double = 70.0) =
-            shaftMount.rockProblem(ClubMount.rockFrom(turning(axis, peakDps = peakDps, gravity = g)))
+        fun problem(axis: DoubleArray, g: DoubleArray = gravity) =
+            club.readRock(turning(axis, peakDps = 70.0, gravity = g)).also { if (it.problem != null) assertNull(it.axis) }.problem
 
         assertNull(problem(edgeIn(mount)))
         // Twirled again.
-        assertEquals(ClubMount.RockProblem.ALONG_SHAFT, problem(shaftIn(mount)))
+        assertEquals(ClubMount.MotionProblem.ALONG_SHAFT, problem(shaftIn(mount)))
         // Toe rocked up and down: about the face's normal (world x at address).
-        assertEquals(ClubMount.RockProblem.ACROSS_FACE, problem(atAddress(mount, doubleArrayOf(1.0, 0.0, 0.0))))
-        // The right angle to the shaft, but the head up off the ground: the axis isn't level.
-        val tilted = atAddress(mount, doubleArrayOf(0.0, 0.0, 9.81))
-        val edge = edgeIn(mount)
-        assertEquals(ClubMount.RockProblem.NOT_LEVEL, problem(edge, g = DoubleArray(3) { edge[it] * 6.0 + tilted[it] * 0.75 }))
+        assertEquals(ClubMount.MotionProblem.ACROSS_FACE, problem(atAddress(mount, doubleArrayOf(1.0, 0.0, 0.0))))
+        // Held straight up, or level, rather than soled.
+        assertEquals(ClubMount.MotionProblem.NOT_SOLED, problem(edgeIn(mount), g = shaftIn(mount).map { it * 9.81 }.toDoubleArray()))
+        assertEquals(ClubMount.MotionProblem.NOT_SOLED, problem(edgeIn(mount), g = toeIn(mount).map { it * 9.81 }.toDoubleArray()))
         // Barely moved.
-        val slow = ClubMount.rockFrom(turning(edgeIn(mount), peakDps = 15.0, gravity = gravity))
+        val slow = club.readRock(turning(edgeIn(mount), peakDps = 8.0, gravity = gravity))
         assertTrue(slow.tooLittle)
-        assertEquals(ClubMount.RockProblem.NO_CLEAR_AXIS, shaftMount.rockProblem(slow))
+        assertNull(slow.axis)
+        assertTrue(slow.progress < 1f)
+    }
+
+    @Test
+    fun `reads the turning the club reports live`() {
+        // Exactly the shape New_ClubSensor.ino's handleMotion() sends: turning about the
+        // line (3, 4, 0), 1500 ms of it.
+        val turning = ClubMount.Turning.parse(
+            "{\"ok\":true,\"ms\":3000,\"spin_ms\":1500,\"sum\":[900000.0,1200000.0,-0.0,1600000.0,0.0,0.0],\"acc\":[0.100,-4.900,8.490]}"
+        )!!
+        val spin = ClubMount.readTwirl(turning)
+        assertEquals(0.0, lineAngle(spin.axis!!, doubleArrayOf(3.0, 4.0, 0.0)), 0.1)
+        assertEquals(-4.9f, turning.meanAccel!![1], 0f)
+
+        // Part of the way there fills part of the ring; nothing yet, none of it.
+        val half = ClubMount.readTwirl(ClubMount.Turning.parse(
+            "{\"ok\":true,\"ms\":900,\"spin_ms\":400,\"sum\":[900000.0,1200000.0,0.0,1600000.0,0.0,0.0],\"acc\":[0.1,-4.9,8.49]}"
+        )!!)
+        assertNull(half.axis)
+        assertEquals(0.5f, half.progress, 0.01f)
+        val none = ClubMount.Turning.parse("{\"ok\":true,\"ms\":200,\"spin_ms\":0,\"sum\":[0.0,0.0,0.0,0.0,0.0,0.0],\"acc\":[0.0,0.0,9.81]}")!!
+        assertEquals(0f, ClubMount.readTwirl(none).progress, 0f)
+        assertEquals(0f, shaftMount(rot(doubleArrayOf(0.0, 1.0, 0.0), 0.0)).readRock(none).progress, 0f)
+        assertNull(ClubMount.Turning.parse("not found"))
     }
 
     @Test

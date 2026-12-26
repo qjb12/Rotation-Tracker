@@ -86,4 +86,28 @@ object SensorPrefs {
     fun saveHotspotIp(context: Context, kind: SensorKind, ip: String) {
         prefs(context).edit().putString(KEY_IP_PREFIX + kind.name, ip).apply()
     }
+
+    /** The club sensor's last twirl, good for as long as it stays put on [club]. */
+    class ClubReadings(val club: String, val takenAtMs: Long, val shaft: FloatArray)
+
+    private const val KEY_CLUB_READINGS = "club_readings"
+
+    fun saveClubReadings(context: Context, readings: ClubReadings) {
+        val numbers = readings.shaft.joinToString(",")
+        prefs(context).edit().putString(KEY_CLUB_READINGS, "${readings.club}|${readings.takenAtMs}|$numbers").apply()
+    }
+
+    fun lastClubReadings(context: Context): ClubReadings? {
+        val parts = prefs(context).getString(KEY_CLUB_READINGS, null)?.split('|') ?: return null
+        if (parts.size != 3) return null
+        val n = parts[2].split(',').mapNotNull { it.toFloatOrNull() }
+        // Older saves have a second reading (the rock) after the shaft's three numbers.
+        if (n.size < 3) return null
+        val shaft = n.subList(0, 3).toFloatArray()
+        ClubMount.fromSensorReading(shaft) ?: return null
+        return ClubReadings(parts[0], parts[1].toLongOrNull() ?: return null, shaft)
+    }
+
+    /** The sensor has moved. */
+    fun clearClubReadings(context: Context) = prefs(context).edit().remove(KEY_CLUB_READINGS).apply()
 }

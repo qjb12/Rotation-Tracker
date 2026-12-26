@@ -72,8 +72,17 @@ class MainActivity : AppCompatActivity() {
         private const val STAND_HOLD_MS = 2000L
         /** Twirl recordings that fail to arrive in a row before the twirl is given up. */
         private const val MAX_MOTION_NETWORK_FAILURES = 3
-        /** After a twirl or rock comes back, how long a bump in the club unit's swing count is put down to it. */
+        /** After a twirl comes back, how long a bump in the club unit's swing count is put down to it. */
         private const val MOTION_SWING_IGNORE_MS = 2000L
+        /** Twirl: how often the club is asked how it's turning, and over how long a stretch. */
+        private const val MOTION_POLL_MS = 120L
+        private const val MOTION_WINDOW_MS = 3000L
+        /** Time to get from one move to the next before it's watched. */
+        private const val MOTION_SETTLE_MS = 800L
+        /** What to do differently is only said once it has been true this long. */
+        private const val MOTION_HINT_AFTER_MS = 1000L
+        /** Not finished after this long: say to move more. */
+        private const val MOTION_SLOW_AFTER_MS = 5000L
         /** A shaft this far past parallel at the top is an overswing (red); short of it, outside the club's target, amber. */
         private const val TOP_PAST_PARALLEL_ALERT_DEG = 5f
         /** Holding the unlock button this long lifts the pocket lock; pocket taps are far shorter. */
@@ -97,6 +106,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var unlockButton: View
     private lateinit var unlockFill: View
     private lateinit var lockButton: Button
+    private lateinit var lastClubReadingsButton: Button
     private lateinit var playerAvatar: TextView
     private lateinit var historyPlayerAvatar: TextView
     private lateinit var historyCompareButton: Button
@@ -105,6 +115,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var sensorTitle: TextView
     private lateinit var sensorIcon: ImageView
     private lateinit var sensorSwitchPill: TextView
+    private lateinit var sensorCalibratePill: TextView
+    private lateinit var accelCalText: TextView
     private lateinit var standTitle: TextView
     private lateinit var connectButton: Button
     private lateinit var sensorLogButton: Button
@@ -153,7 +165,6 @@ class MainActivity : AppCompatActivity() {
     private lateinit var summaryTakeaway: View
     private lateinit var takeawayStart: View
     private lateinit var takeawayHips: View
-    private lateinit var takeawayFace: View
     private lateinit var takeawayPace: View
     private lateinit var takeawayNote: TextView
 
@@ -295,9 +306,8 @@ class MainActivity : AppCompatActivity() {
     // On connect the golfer stands up straight and still for a moment. Gravity then
     // runs along the pelvis' long axis, so the sensor's reading shows how the clip leans
     // on the belt (see BodyMount); it's saved into every swing recorded this session.
-    // The club sensor's version is two quick moves (see ClubMount): a twirl of the grip,
-    // whose spin axis is the shaft's line through the sensor, then the club rested on its
-    // sole, whose gravity shows how the sensor is turned about the shaft.
+    // The club sensor's version is one quick move (see ClubMount): a twirl of the grip,
+    // whose spin axis is the shaft's line through the sensor.
     /**
      * Raw sensor axes, m/s^2; null until taken (or if skipped). Read on the Wi-Fi thread.
      * The [activeKind]'s reading; with both sensors, the hip's ([clubStandingReading] is the club's).
@@ -324,26 +334,24 @@ class MainActivity : AppCompatActivity() {
     /** Both sensors: the club's shaft reading, from the twirl after the hip's stand-up reading. */
     @Volatile private var clubStandingReading: FloatArray? = null
     private var clubStandingLeanDeg = 0f
-    /**
-     * The club's second reading, straight after the twirl: the club soled and rocked toward
-     * the target and back, which turns it about its leading edge (this axis, sensor axes).
-     * It shows how the sensor is turned about the shaft, so the face's real direction is
-     * known on the club (see [ClubMount]).
-     */
-    @Volatile private var rockAxis: FloatArray? = null
-
-    /** The club's part of the stand check, after the hip's (if any). */
-    private enum class ClubStage { TWIRL, ROCK }
-    private var clubStage: ClubStage? = null
-    private var clubStageStartedAtMs = 0L
-    /** A twirl or rock recording is on its way back from the club unit; polls of it wait meanwhile. */
+    /** The club's part of the stand check, after the hip's (if any): the twirl. */
+    private var twirling = false
+    private var twirlStartedAtMs = 0L
+    /** A twirl's recording is on its way back from the club unit; polls of it wait meanwhile. */
     private var motionInFlight = false
     /** Bumped per recording, so one that returns after a skip or redo is ignored. */
     private var motionAttempt = 0
     private var motionNetworkFailures = 0
-    /** Why the last twirl or rock didn't count, shown until the next one does. */
+    /**
+     * The club reports its turning live (GET /motion), which fills the ring. False: older
+     * firmware, which records a few seconds at a time instead. Null until it's been asked.
+     */
+    private var liveMotion: Boolean? = null
+    private var motionHintPending: String? = null
+    private var motionHintPendingSinceMs = 0L
+    /** Why the last twirl didn't count, shown until the next one does. */
     private var motionHint: String? = null
-    /** A twirl or rock is a recording on the club unit too: the swing count it bumps, seen until now, isn't a swing. */
+    /** On older firmware a twirl is a recording on the club unit too: the swing count it bumps, seen until now, isn't a swing. */
     private var ignoreClubSwingsUntilMs = 0L
     /** The club's shaft reading this session, whichever setup it came from. */
     private val clubShaftReading: FloatArray?
@@ -352,6 +360,17 @@ class MainActivity : AppCompatActivity() {
             Rig.CLUB -> standingReading
             Rig.HIP -> null
         }
+    // --- Accelerometer calibration (6-position, see AccelCal) ---
+    // Stored and applied on each sensor by its firmware; the app runs it, shows whether
+    // each sensor has one, and notes it in every swing it saves.
+    /** Each sensor's calibration, as it last reported it. Read on the Wi-Fi thread too. */
+    @Volatile private var accelCals: Map<SensorKind, AccelCal> = emptyMap()
+    /** A calibration is running: other polls of the sensors wait (a pose holds the sensor up to ~5 s). */
+    private var accelCalActive = false
+    private var accelCalDialog: AccelCalDialog? = null
+    /** Sensors already offered a calibration on connect, this run of the app. */
+    private val accelCalOffered = mutableSetOf<SensorKind>()
+
     /** Club swings saved since the upright reading: moving the sensor after that needs a new one. */
     private var swingsSinceReading = 0
     private var standCheckActive = false
@@ -386,8 +405,8 @@ class MainActivity : AppCompatActivity() {
         val clubSwing: ClubSwingAnalysis?,
         /** This club's *other* hip swings' peak turn, averaged; null if there are none. */
         val turnAverage: Float? = null,
-        /** This club's *other* club-sensor swings' face at impact, averaged; null if there are none. */
-        val faceAverage: Float? = null,
+        /** This club's *other* club-sensor swings' tempo, averaged; null if there are none. */
+        val tempoAverage: Float? = null,
         /** Both sensors: how the two recordings line up, and the sequence that gives. */
         val alignment: SwingPair.Alignment? = null,
         val sequence: SwingPair.Sequence? = null,
@@ -521,7 +540,6 @@ class MainActivity : AppCompatActivity() {
         standingReading = null
         hingeReading = null
         clubStandingReading = null
-        rockAxis = null
         standPending = false
         swingsSinceReading = 0
         // The last sensor's swing shouldn't sit under the new sensor's layout.
@@ -536,8 +554,8 @@ class MainActivity : AppCompatActivity() {
         sensorTitle.text = rig.title
         sensorIcon.setImageResource(if (activeKind == SensorKind.CLUB) R.drawable.ic_club else R.drawable.ic_sensor)
         standTitle.text = when (rig) {
-            Rig.BOTH -> "Stand-up + club readings"
-            Rig.CLUB -> "Club twirl + rock"
+            Rig.BOTH -> "Stand-up + club twirl"
+            Rig.CLUB -> "Club twirl"
             Rig.HIP -> "Stand-up reading"
         }
         highlightSegment(historySensorButtons.values.toList(), historySensorButtons.getValue(historyKind))
@@ -553,13 +571,8 @@ class MainActivity : AppCompatActivity() {
         clubGauges.visibility = if (club) View.VISIBLE else View.GONE
         replayLegend.text = when {
             pair -> "Hips above, club below, on the sensors' shared clock · ● lead hip ○ trail hip · " +
-                "face is measured from how it sat at address"
-            club -> if (currentClubAnalysis?.quality?.faceFromReading == true) {
-                "Mirrored to a right-hander's view · face measured from where it aimed at address (taken as square) · " +
-                    "face-on club leans as the shaft did at address"
-            } else {
-                "Mirrored to a right-hander's view · face is measured from how it sat at address (soled square)"
-            }
+                "mirrored to a right-hander's view"
+            club -> "Mirrored to a right-hander's view · angles start from where the shaft sat at address"
             else -> "● lead hip   ○ trail hip   ·   bend and hip height are measured against gravity; turn is from address"
         }
         momentMaxOpen.text = if (club) "Impact" else "Max open"
@@ -609,6 +622,8 @@ class MainActivity : AppCompatActivity() {
         unlockButton = findViewById(R.id.unlockButton)
         unlockFill = findViewById(R.id.unlockFill)
         lockButton = findViewById(R.id.lockButton)
+        lastClubReadingsButton = findViewById(R.id.lastClubReadingsButton)
+        lastClubReadingsButton.setOnClickListener { useLastClubReadings() }
         playerAvatar = findViewById(R.id.playerAvatar)
         historyPlayerAvatar = findViewById(R.id.historyPlayerAvatar)
         historyCompareButton = findViewById(R.id.historyCompareButton)
@@ -617,6 +632,8 @@ class MainActivity : AppCompatActivity() {
         sensorTitle = findViewById(R.id.sensorTitle)
         sensorIcon = findViewById(R.id.sensorIcon)
         sensorSwitchPill = findViewById(R.id.sensorSwitchPill)
+        sensorCalibratePill = findViewById(R.id.sensorCalibratePill)
+        accelCalText = findViewById(R.id.accelCalText)
         standTitle = findViewById(R.id.standTitle)
         connectButton = findViewById(R.id.connectButton)
         sensorLogButton = findViewById(R.id.sensorLogButton)
@@ -668,7 +685,6 @@ class MainActivity : AppCompatActivity() {
         summaryTakeaway = findViewById(R.id.summaryTakeaway)
         takeawayStart = findViewById(R.id.takeawayStart)
         takeawayHips = findViewById(R.id.takeawayHips)
-        takeawayFace = findViewById(R.id.takeawayFace)
         takeawayPace = findViewById(R.id.takeawayPace)
         takeawayNote = findViewById(R.id.takeawayNote)
         summaryShowClub.setOnClickListener {
@@ -772,6 +788,7 @@ class MainActivity : AppCompatActivity() {
 
         sensorLogButton.setOnClickListener { downloadSensorLog() }
         sensorSwitchPill.setOnClickListener { showSensorPicker() }
+        sensorCalibratePill.setOnClickListener { onCalibrateClicked() }
         standButton.setOnClickListener { startStandCheck() }
         historySensorButtons.forEach { (kind, button) ->
             button.setOnClickListener { showHistoryFor(kind) }
@@ -1451,7 +1468,7 @@ class MainActivity : AppCompatActivity() {
             .entries
             .sortedByDescending { (_, group) -> group.maxOf { it.timestampMillis } }
             .map { (club, group) ->
-                // Peak turn (hip) or club speed (club); swings without one are left out.
+                // Peak turn (hip) or peak shaft speed (club); swings without one are left out.
                 val chronological = group.sortedBy { it.timestampMillis }.mapNotNull { SwingMetrics.headlineFor(it) }
                 ClubGroup(
                     club = club,
@@ -1505,7 +1522,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         val kind = historyKind
-        bestTurnLabel.text = if (kind == SensorKind.CLUB) "Fastest club speed" else "Best peak turn"
+        bestTurnLabel.text = if (kind == SensorKind.CLUB) "Fastest shaft speed" else "Best peak turn"
         val best = entries.mapNotNull { entry -> SwingMetrics.headlineFor(entry)?.let { entry to it } }.maxByOrNull { it.second }
         bestTurnValue.text = Headline.format(kind, best?.second)
         bestTurnMeta.text = best?.first?.let {
@@ -1564,17 +1581,17 @@ class MainActivity : AppCompatActivity() {
         updateClubDisplay()
 
         // The club sensor moving to another club sits differently on that shaft: once
-        // it has recorded on this one, ask for a fresh twirl and sole.
+        // it has recorded on this one, ask for a fresh twirl.
         if (moved && rig.usesClub && swingsSinceReading > 0 &&
             connectionState == SensorConnectionState.SESSION_ACTIVE && !standCheckActive
         ) {
             if (autoSessionActive) stopAutoSession(notifySensor = true)
             if (bothSensors) clubStandingReading = null else standingReading = null
-            rockAxis = null
+            SensorPrefs.clearClubReadings(this)
             swingsSinceReading = 0
             standPending = true
             setRecordPhase(RecordPhase.IDLE)
-            Toast.makeText(this, "Moved the sensor? Twirl and sole this club to retake its readings", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "Moved the sensor? Twirl this club to retake its reading", Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -1587,7 +1604,7 @@ class MainActivity : AppCompatActivity() {
 
         val swings = historyStore.list().filter { it.club == selectedClub }
         val values = swings.mapNotNull { SwingMetrics.headlineFor(it) }
-        val what = if (activeKind == SensorKind.CLUB) "club speed" else "peak turn"
+        val what = if (activeKind == SensorKind.CLUB) "peak shaft speed" else "peak turn"
         val swingWord = if (swings.size == 1) "1 swing" else "${swings.size} swings"
         selectedClubStats.text = when {
             swings.isEmpty() -> "No ${activeKind.shortName.lowercase(Locale.getDefault())} sensor swings with this club yet"
@@ -1771,7 +1788,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun pollStatus() {
         val base = pendingBaseUrl ?: return
-        if (statusInFlight) return
+        if (statusInFlight || accelCalActive) return
         // The club alone is busy recording the twirl, and answers nothing else until it's done.
         if (motionInFlight && !bothSensors) return
         statusInFlight = true
@@ -1782,6 +1799,7 @@ class MainActivity : AppCompatActivity() {
                 status?.let {
                     checkSensorHealth(it)
                     checkSensorUnit(it)
+                    it.accelCal?.let { cal -> recordAccelCal(it.kind, cal) }
                 }
                 if (standCheckActive) {
                     onStandStatus(body, status)
@@ -1828,11 +1846,9 @@ class MainActivity : AppCompatActivity() {
         wifiSession.get(endpointUrl(base, "/auto?on=0"), quiet = true) {}
         standPending = false
         standCheckActive = true
-        clubStage = null
+        twirling = false
         hipStage = HipStage.STAND
         hingeHint = null
-        // Retaking the shaft means the sensor may have moved: the rock goes with it.
-        if (rig.usesClub) rockAxis = null
         standCheckStartedAtMs = SystemClock.uptimeMillis()
         standLeanWarningDeg = null
         statusFailures = 0
@@ -1865,8 +1881,8 @@ class MainActivity : AppCompatActivity() {
             return
         }
         statusFailures = 0
-        // The twirl and rock come back on their own requests.
-        if (clubStage != null) return
+        // The twirl comes back on its own requests.
+        if (twirling) return
         if (hipStage == HipStage.HINGE) {
             onHingeStatus(gravity.toFloatArray(), status.holdMs.toLong())
             return
@@ -1941,74 +1957,166 @@ class MainActivity : AppCompatActivity() {
         Toast.makeText(this, "Hip readings taken", Toast.LENGTH_SHORT).show()
     }
 
-    private fun startTwirl(done: String?) = startClubMotion(ClubStage.TWIRL, done?.let { "$it — now twirl the club" })
-
     /**
-     * The club's twirl or rock: the golfer moves the club while its unit records a few
-     * seconds of gyro, and the line it turned about is the shaft (twirl) or the leading
-     * edge (rock); see ClubMount. Records again until it gets a clean one, or the golfer
-     * taps to skip.
+     * The club's twirl: the golfer spins the club on its shaft, and the line its gyro turned
+     * about is the shaft's (see ClubMount). The club is asked how it has been turning several
+     * times a second, filling the ring as enough builds up ([watchTwirl]); older firmware
+     * records a few seconds at a time ([recordTwirl]). Runs until it gets a clean one, or the
+     * golfer taps to skip. [done] is what was finished just before it.
      */
-    private fun startClubMotion(stage: ClubStage, toast: String?) {
+    private fun startTwirl(done: String?) {
         val base = (if (bothSensors) clubBaseUrl else pendingBaseUrl) ?: run {
             endStandCheck()
             return
         }
-        if (clubStage != stage) {
-            clubStage = stage
-            clubStageStartedAtMs = SystemClock.uptimeMillis()
+        if (!twirling) {
+            twirling = true
+            twirlStartedAtMs = SystemClock.uptimeMillis()
             motionHint = null
+            motionHintPending = null
             motionNetworkFailures = 0
+            autoSettleProgress = 0f
             setRecordPhase(RecordPhase.STANDING)
-            toast?.let { Toast.makeText(this, it, Toast.LENGTH_SHORT).show() }
+            done?.let { Toast.makeText(this, "$it — now twirl the club", Toast.LENGTH_SHORT).show() }
         }
         val attempt = ++motionAttempt
+        if (liveMotion == false) recordTwirl(base, attempt) else watchTwirl(base, attempt)
+    }
+
+    private fun twirlCurrent(attempt: Int) = attempt == motionAttempt && standCheckActive && twirling
+
+    private fun watchTwirl(base: String, attempt: Int) {
+        if (!twirlCurrent(attempt)) return
+        fun again(delayMs: Long) = handler.postDelayed({ watchTwirl(base, attempt) }, delayMs)
+        // Only movement since this step began counts.
+        val watched = SystemClock.uptimeMillis() - twirlStartedAtMs - MOTION_SETTLE_MS
+        if (watched < MOTION_POLL_MS) {
+            again(MOTION_POLL_MS - watched)
+            return
+        }
+        val path = "/motion?ms=${minOf(watched, MOTION_WINDOW_MS)}&min=${ClubMount.TWIRL_MIN_DPS.roundToInt()}"
+        wifiSession.get(endpointUrl(base, path), quiet = true) { body ->
+            val turning = body?.let { ClubMount.Turning.parse(it) }
+            runOnUiThread {
+                if (!twirlCurrent(attempt)) return@runOnUiThread
+                when {
+                    turning != null -> {
+                        liveMotion = true
+                        motionNetworkFailures = 0
+                        val spin = ClubMount.readTwirl(turning)
+                        val axis = spin.axis
+                        if (axis != null) {
+                            onTwirl(axis)
+                        } else {
+                            showTwirlProgress(spin)
+                            again(MOTION_POLL_MS)
+                        }
+                    }
+                    liveMotion == null -> checkLiveMotion(base, attempt)
+                    ++motionNetworkFailures >= MAX_MOTION_NETWORK_FAILURES -> motionLost()
+                    else -> again(MOTION_POLL_MS)
+                }
+            }
+        }
+    }
+
+    /** /motion got no answer. If /status does, it's older firmware rather than a bad connection. */
+    private fun checkLiveMotion(base: String, attempt: Int) {
+        wifiSession.get(endpointUrl(base, "/status"), quiet = true) { body ->
+            runOnUiThread {
+                if (!twirlCurrent(attempt)) return@runOnUiThread
+                val gaveUp = ++motionNetworkFailures >= MAX_MOTION_NETWORK_FAILURES
+                // One lost request isn't old firmware: ask a few times before settling for recordings.
+                if (body != null && gaveUp) {
+                    liveMotion = false
+                    motionNetworkFailures = 0
+                    applyRecordPhaseVisuals()
+                    Toast.makeText(
+                        this, "For live progress here, flash the club sensor with ${SensorKind.CLUB.firmwareFolder}", Toast.LENGTH_LONG
+                    ).show()
+                    startTwirl(null)
+                } else if (gaveUp) {
+                    motionLost()
+                } else {
+                    watchTwirl(base, attempt)
+                }
+            }
+        }
+    }
+
+    /** Older firmware: a few seconds' recording at a time, judged when it arrives. */
+    private fun recordTwirl(base: String, attempt: Int) {
         motionInFlight = true
         wifiSession.get(endpointUrl(base, "/capture")) { body ->
             // Parsed here, off the main thread: a few thousand samples.
-            val spin = body?.let {
-                val samples = ImuCsvParser.parse(it)
-                if (stage == ClubStage.TWIRL) ClubMount.shaftFromTwirl(samples) else ClubMount.rockFrom(samples)
-            }
+            val turning = body?.let { ClubMount.Turning.of(ImuCsvParser.parse(it), ClubMount.TWIRL_MIN_DPS) }
             runOnUiThread {
                 // The capture bumped the unit's swing count: not a swing to download.
                 ignoreClubSwingsUntilMs = SystemClock.uptimeMillis() + MOTION_SWING_IGNORE_MS
                 if (attempt != motionAttempt) return@runOnUiThread
                 motionInFlight = false
-                if (!standCheckActive || clubStage != stage) return@runOnUiThread
-                if (spin == null) {
-                    if (++motionNetworkFailures >= MAX_MOTION_NETWORK_FAILURES) {
-                        endStandCheck()
-                        Toast.makeText(this, "Couldn't record on the club sensor", Toast.LENGTH_SHORT).show()
-                    } else {
-                        startClubMotion(stage, null)
-                    }
+                if (!twirlCurrent(attempt)) return@runOnUiThread
+                if (turning == null) {
+                    if (++motionNetworkFailures >= MAX_MOTION_NETWORK_FAILURES) motionLost() else startTwirl(null)
                     return@runOnUiThread
                 }
                 motionNetworkFailures = 0
-                if (stage == ClubStage.TWIRL) onTwirl(spin) else onRock(spin)
+                val spin = ClubMount.readTwirl(turning)
+                val axis = spin.axis
+                if (axis != null) {
+                    onTwirl(axis)
+                } else {
+                    motionHint = twirlAdvice(spin)
+                    updateRecordHint()
+                    startTwirl(null)
+                }
             }
         }
     }
 
-    /** Says what to do differently, and records again. */
-    private fun retryClubMotion(hint: String) {
-        motionHint = "$hint · tap to skip"
-        updateRecordHint()
-        startClubMotion(clubStage ?: return, null)
+    private fun motionLost() {
+        endStandCheck()
+        Toast.makeText(this, "Couldn't read the club sensor", Toast.LENGTH_SHORT).show()
     }
 
-    private fun onTwirl(twirl: ClubMount.Spin) {
-        val axis = twirl.axis
-        if (axis == null) {
-            retryClubMotion(
-                if (twirl.tooLittle) "Keep it going — roll the grip back and forth a bit faster"
-                else "Spin it on the shaft only — keep the clubhead from swinging around"
-            )
-            return
+    private fun showTwirlProgress(spin: ClubMount.Spin) {
+        autoSettleProgress = spin.progress
+        recordRing.showProgress(autoSettleProgress)
+        val now = SystemClock.uptimeMillis()
+        val slow = now - twirlStartedAtMs > MOTION_SLOW_AFTER_MS
+        val hint = if (spin.problem != null || slow) twirlAdvice(spin) else null
+        // The first moments of a move can look like anything: wait for it to last.
+        if (hint != motionHintPending) {
+            motionHintPending = hint
+            motionHintPendingSinceMs = now
         }
+        if (hint != motionHint && now - motionHintPendingSinceMs >= MOTION_HINT_AFTER_MS) {
+            motionHint = hint
+            updateRecordHint()
+        }
+    }
+
+    /** What to do differently. */
+    private fun twirlAdvice(spin: ClubMount.Spin): String =
+        if (spin.problem != null) "Spin it on the shaft only — keep the clubhead from swinging around"
+        else "Keep it going — roll the grip back and forth a bit faster"
+
+    /** The shaft's line is found: that's all the club needs. Kept for next time, too. */
+    private fun onTwirl(axis: FloatArray) {
         val reading = ClubMount.readingFromAxis(axis)
-        val mount = ClubMount.fromSensorReading(reading) ?: return startClubMotion(ClubStage.TWIRL, null)
+        val mount = ClubMount.fromSensorReading(reading) ?: return startTwirl(null)
+        // Taken again with the sensor untouched, the two should agree to a degree or two.
+        val change = SensorPrefs.lastClubReadings(this)?.takeIf { it.club == selectedClub }
+            ?.let { ClubMount.fromSensorReading(it.shaft) }?.shaftAngleTo(mount)
+        setClubShaft(reading, mount)
+        SensorPrefs.saveClubReadings(this, SensorPrefs.ClubReadings(selectedClub, System.currentTimeMillis(), reading))
+        endStandCheck()
+        vibrate(60)
+        val message = "Club calibrated" + (change?.let { String.format(" · %.1f° from last time", it) }.orEmpty())
+        Toast.makeText(this, message, Toast.LENGTH_LONG).show()
+    }
+
+    private fun setClubShaft(reading: FloatArray, mount: ClubMount) {
         if (bothSensors) {
             clubStandingReading = reading
             clubStandingLeanDeg = mount.offAxisDeg
@@ -2017,52 +2125,42 @@ class MainActivity : AppCompatActivity() {
             standingLeanDeg = mount.offAxisDeg
         }
         swingsSinceReading = 0
-        vibrate(60)
-        // On to the rock: the club soled as at address, hands rocking toward the target and back.
-        startClubMotion(ClubStage.ROCK, "Shaft found — now sole the club and rock it")
     }
 
-    private fun onRock(rock: ClubMount.Spin) {
-        val mount = clubShaftReading?.let { ClubMount.fromSensorReading(it) }
-        if (mount == null) {
-            endStandCheck()
-            return
-        }
-        val axis = rock.axis
-        val problem = mount.rockProblem(rock)
-        if (axis == null || problem != null) {
-            retryClubMotion(
-                when {
-                    rock.tooLittle -> "Rock a little more — hands a few inches toward the target and back"
-                    problem == ClubMount.RockProblem.ALONG_SHAFT -> "Rock the hands toward the target and back — don't spin the shaft"
-                    problem == ClubMount.RockProblem.ACROSS_FACE -> "Rock toward the target and back, not toe up and down"
-                    problem == ClubMount.RockProblem.NOT_LEVEL -> "Keep the clubhead on the ground as you rock"
-                    else -> "Rock smoothly, hands toward the target and back, sole on the ground"
-                }
-            )
-            return
-        }
-        mount.withRock(axis) ?: return startClubMotion(ClubStage.ROCK, null)
-        rockAxis = axis
+    /** The sensor hasn't moved on the club since its last twirl: carry on with that one. */
+    private fun useLastClubReadings() {
+        if (!standCheckActive || !twirling) return
+        val last = SensorPrefs.lastClubReadings(this) ?: return
+        val mount = ClubMount.fromSensorReading(last.shaft) ?: return
+        setClubShaft(last.shaft, mount)
+        // The app may have opened on another club than the one the sensor is on.
+        val index = CLUB_NAMES.indexOf(last.club)
+        if (index >= 0 && last.club != selectedClub) selectClub(last.club, clubChips[index])
         endStandCheck()
         vibrate(60)
-        Toast.makeText(this, "Club readings taken — face direction measured", Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, "Using the ${ClubCatalog.displayName(last.club)}'s last calibration", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun updateLastClubReadingsButton() {
+        val last = if (standCheckActive && twirling) SensorPrefs.lastClubReadings(this) else null
+        lastClubReadingsButton.visibility = if (last != null) View.VISIBLE else View.GONE
+        if (last != null) {
+            val day = relativeDay(last.takenAtMs, Calendar.getInstance())
+            lastClubReadingsButton.text = "Use last calibration · ${ClubCatalog.displayName(last.club)}, $day"
+        }
     }
 
     /** Tapping the record button mid-check: carry on without the reading in progress (and those after it). */
     private fun skipStandCheck() {
-        val stage = clubStage
-        val skippedHinge = stage == null && hipStage == HipStage.HINGE && standingReading != null
+        val skippedTwirl = twirling
+        val skippedHinge = !skippedTwirl && hipStage == HipStage.HINGE && standingReading != null
         endStandCheck()
         val message = when {
             // The stand-up reading is kept; only the clip's place round the waist goes unmeasured.
             skippedHinge && bothSensors -> "Skipped the hinge and club readings — the hip clip is taken as facing straight ahead"
             skippedHinge -> "Skipped the hinge — bend and hip tilt take the clip as facing straight ahead"
-            // The shaft (and stand-up) readings are kept; only the face goes unmeasured.
-            stage == ClubStage.ROCK -> "Skipped the rock — the face's direction will be guessed from the shaft at address"
-            stage == ClubStage.TWIRL && clubShaftReading != null ->
-                "Skipped — keeping the club's earlier shaft reading; the face's direction will be guessed at address"
-            stage == ClubStage.TWIRL -> "Skipped — the shaft's line through the sensor will be guessed at address"
+            skippedTwirl && clubShaftReading != null -> "Skipped — keeping the club's earlier twirl"
+            skippedTwirl -> "Skipped — the shaft's line through the sensor will be guessed, so club angles will be rougher"
             bothSensors -> "Skipped the stand-up and club readings — swings use the sensors' own axes"
             else -> "Skipped — bend and hip height will use the sensor's own axes"
         }
@@ -2070,15 +2168,14 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun readingName() = when {
-        clubStage == ClubStage.TWIRL -> "twirl"
-        clubStage == ClubStage.ROCK -> "rock"
+        twirling -> "twirl"
         hipStage == HipStage.HINGE -> "hinge reading"
         else -> "stand-up reading"
     }
 
     private fun endStandCheck() {
         standCheckActive = false
-        clubStage = null
+        twirling = false
         hipStage = HipStage.STAND
         hingeHint = null
         motionHint = null
@@ -2101,16 +2198,8 @@ class MainActivity : AppCompatActivity() {
 
     private fun updateStandRow() {
         val reading = standingReading ?: clubStandingReading.takeIf { bothSensors }
-        // Whether the face is measured, after the club's own caption.
-        val face = when {
-            clubShaftReading == null -> null
-            rockAxis != null -> "face located"
-            else -> "face guessed from the shaft"
-        }
-        standCaption.text = if (clubStage == ClubStage.TWIRL) {
+        standCaption.text = if (twirling) {
             "Rolling the grip back and forth…"
-        } else if (clubStage == ClubStage.ROCK) {
-            "Club soled, rocking toward the target and back…"
         } else if (bothSensors) when {
             standCheckActive && hipStage == HipStage.HINGE -> "Hinged into address and still…"
             standCheckActive -> "Standing tall and still…"
@@ -2120,17 +2209,16 @@ class MainActivity : AppCompatActivity() {
                     clubStandingReading == null -> "club: not taken"
                     clubStandingLeanDeg < 2f -> "club sensor along the shaft"
                     else -> String.format("club sensor %.0f° off the shaft", clubStandingLeanDeg)
-                },
-                face
-            ).filterNotNull().joinToString(" · ")
+                }
+            ).joinToString(" · ")
             connectionState == SensorConnectionState.SESSION_ACTIVE -> "Not taken · both use the sensors' own axes"
-            else -> "Taken when you connect: stand tall, hinge into address, then twirl the club and rock it"
+            else -> "Taken when you connect: stand tall, hinge into address, then twirl the club"
         } else if (activeKind == SensorKind.CLUB) when {
             standCheckActive -> "Twirling the club…"
-            reading != null && standingLeanDeg < 2f -> "Sensor sits along the shaft · $face"
-            reading != null -> String.format("Sensor %.0f° off the shaft · %s", standingLeanDeg, face)
+            reading != null && standingLeanDeg < 2f -> "Sensor sits along the shaft"
+            reading != null -> String.format("Sensor %.0f° off the shaft · corrected", standingLeanDeg)
             connectionState == SensorConnectionState.SESSION_ACTIVE -> "Not taken · shaft line guessed at address"
-            else -> "Taken when you connect: twirl the club, then rock it"
+            else -> "Taken when you connect: twirl the club"
         } else when {
             standCheckActive && hipStage == HipStage.HINGE -> "Hinged into address and still…"
             standCheckActive -> "Standing tall and still…"
@@ -2218,7 +2306,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun pollClubStatus() {
         val base = clubBaseUrl ?: return
-        if (clubStatusInFlight) return
+        if (clubStatusInFlight || accelCalActive) return
         // Busy recording the twirl: it answers nothing else until that's done.
         if (motionInFlight) return
         clubStatusInFlight = true
@@ -2240,6 +2328,7 @@ class MainActivity : AppCompatActivity() {
                 val previous = latestClubStatus
                 latestClubStatus = status
                 checkSensorHealth(status)
+                status.accelCal?.let { recordAccelCal(SensorKind.CLUB, it) }
                 if (previous?.syncOk == true && status.syncOk == false) {
                     Toast.makeText(this, "The club sensor lost the hip sensor's clock — timing between them is approximate", Toast.LENGTH_LONG).show()
                 }
@@ -2564,8 +2653,8 @@ class MainActivity : AppCompatActivity() {
                 )
             }
             RecordPhase.STANDING -> {
-                // The twirl has no hold to fill the ring: it pulses while recording.
-                if (clubStage != null) recordRing.showActive() else recordRing.showProgress(autoSettleProgress)
+                // Older club firmware can't say how a twirl is going: the ring pulses instead.
+                if (twirling && liveMotion == false) recordRing.showActive() else recordRing.showProgress(autoSettleProgress)
                 showRecordButtonLabel(standLabel(), 17f)
             }
             RecordPhase.AUTO_SETTLING -> {
@@ -2600,8 +2689,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun standLabel() = when {
-        clubStage == ClubStage.TWIRL -> "Twirl"
-        clubStage == ClubStage.ROCK -> "Rock"
+        twirling -> "Twirl"
         rig == Rig.CLUB -> "Twirl"
         hipStage == HipStage.HINGE -> "Hinge"
         else -> "Stand tall"
@@ -2613,12 +2701,11 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun updateRecordHint() {
+        updateLastClubReadingsButton()
         recordHint.text = when (recordPhase) {
             RecordPhase.STANDING -> when {
-                clubStage == ClubStage.TWIRL -> motionHint
-                    ?: "Roll the grip back and forth in your fingers so the club spins on its shaft, until it buzzes · tap to skip"
-                clubStage == ClubStage.ROCK -> motionHint
-                    ?: "Sole the club as at address and rock your hands a few inches toward the target and back, until it buzzes · tap to skip"
+                twirling -> (motionHint
+                    ?: "Roll the grip back and forth in your fingers so the club spins on its shaft, until it buzzes") + " · tap to skip"
                 hipStage == HipStage.HINGE -> (hingeHint ?: "Hinge forward from the hips into your address posture, hips level, and hold until it buzzes") +
                     " · tap to skip"
                 bothSensors -> standLeanWarningDeg?.let { "The hip sensor leans $it° — clip it on upright · tap to skip" }
@@ -2640,7 +2727,7 @@ class MainActivity : AppCompatActivity() {
                 }
                 SensorConnectionState.JOINING_WIFI -> joiningLabel
                 SensorConnectionState.SESSION_ACTIVE -> when {
-                    standPending && bothSensors -> "Tap, then stand tall — then twirl the club and rock it"
+                    standPending && bothSensors -> "Tap, then stand tall — then twirl the club"
                     standPending && activeKind == SensorKind.CLUB -> "Strap the sensor on, then tap and twirl the club"
                     standPending -> "Clip the sensor on ${roster.active.name}, then tap and stand up straight"
                     handsFree -> "Tap Start, then settle into your address"
@@ -2682,6 +2769,8 @@ class MainActivity : AppCompatActivity() {
             sensorLogButton.isEnabled = true
             // Switching sensors only while disconnected: the session belongs to this one.
             sensorSwitchPill.visibility = if (state == SensorConnectionState.DISCONNECTED) View.VISIBLE else View.GONE
+            sensorCalibratePill.visibility = if (state == SensorConnectionState.SESSION_ACTIVE) View.VISIBLE else View.GONE
+            if (state != SensorConnectionState.SESSION_ACTIVE) accelCalDialog?.dismiss()
 
             recordButton.isEnabled = state == SensorConnectionState.SESSION_ACTIVE
             recordRing.setArmed(state == SensorConnectionState.SESSION_ACTIVE)
@@ -2699,9 +2788,11 @@ class MainActivity : AppCompatActivity() {
                 standingReading = null
                 hingeReading = null
                 clubStandingReading = null
-                rockAxis = null
                 motionInFlight = false
+                liveMotion = null
                 swingsSinceReading = 0
+                // A different sensor may answer next time.
+                accelCals = emptyMap()
                 if (standPending) {
                     standPending = false
                     applyRecordPhaseVisuals()
@@ -2709,6 +2800,7 @@ class MainActivity : AppCompatActivity() {
             }
             updateRecordHint()
             updateStandRow()
+            updateAccelCalText()
         }
     }
 
@@ -2730,8 +2822,9 @@ class MainActivity : AppCompatActivity() {
         }.start()
     }
 
-    private fun onSensorsFound(found: Map<SensorKind, String>) {
+    private fun onSensorsFound(result: SensorFinder.Result) {
         if (connectionState != SensorConnectionState.JOINING_WIFI || isDestroyed) return
+        val found = result.urls
         if (found.keys.containsAll(rig.kinds)) {
             onHotspot = true
             pendingBaseUrl = found.getValue(rig.primary)
@@ -2745,7 +2838,24 @@ class MainActivity : AppCompatActivity() {
             return
         }
         setConnectionState(SensorConnectionState.DISCONNECTED)
-        showHotspotHelp(found.keys)
+        val twice = result.duplicated
+        if (twice != null) showSameUnitHelp(twice) else showHotspotHelp(found.keys)
+    }
+
+    /** Both boards are on the hotspot, but both say they're [kind]: one has the wrong sketch. */
+    private fun showSameUnitHelp(kind: SensorKind) {
+        val other = SensorKind.values().first { it != kind }
+        val name = kind.title.lowercase(Locale.getDefault())
+        val otherName = other.title.lowercase(Locale.getDefault())
+        MaterialAlertDialogBuilder(this)
+            .setTitle("Both sensors say they're the $name")
+            .setMessage(
+                "Two sensors are on your hotspot, but both are running the $name's firmware. " +
+                    "Flash the one you use as the $otherName with the sketch in ${other.firmwareFolder}, then try again."
+            )
+            .setPositiveButton("Try again") { _, _ -> connectToSensor() }
+            .setNegativeButton("Cancel", null)
+            .show()
     }
 
     /** No more BLE handshake -- the AP's credentials are fixed, so just join directly. */
@@ -2779,9 +2889,135 @@ class MainActivity : AppCompatActivity() {
         healthWarned.clear()
         sensorUnitChecked = false
         if (bothSensors) startClubFollow()
-        // First thing on every connection, while the golfer is standing up (or has the
-        // club in hand) anyway.
-        startStandCheck()
+        // An uncalibrated accelerometer is offered its calibration first (the stand-up
+        // reading is itself an accelerometer reading); then the stand check, first thing
+        // on every connection, while the golfer is standing up (or has the club in hand) anyway.
+        offerAccelCalThen { startStandCheck() }
+    }
+
+    // --- Accelerometer calibration ---
+
+    /** The address [kind] answers on this session, or null if it isn't connected. */
+    private fun baseUrlFor(kind: SensorKind): String? = when {
+        connectionState != SensorConnectionState.SESSION_ACTIVE -> null
+        bothSensors && kind == SensorKind.CLUB -> clubBaseUrl
+        kind in rig.kinds -> pendingBaseUrl
+        else -> null
+    }
+
+    private fun recordAccelCal(kind: SensorKind, cal: AccelCal) {
+        if (accelCals[kind] == cal) return
+        accelCals = accelCals + (kind to cal)
+        updateAccelCalText()
+    }
+
+    /** "Accelerometer calibrated", or with both sensors, each one's state. */
+    private fun updateAccelCalText() {
+        val kinds = SensorKind.values().filter { it in rig.kinds }
+        val cals = accelCals
+        if (connectionState != SensorConnectionState.SESSION_ACTIVE || kinds.none { it in cals }) {
+            accelCalText.visibility = View.GONE
+            return
+        }
+        fun state(kind: SensorKind) = when (cals[kind]?.ok) {
+            true -> "calibrated"
+            false -> "not calibrated"
+            null -> "not known"
+        }
+        accelCalText.text = if (kinds.size == 1) {
+            "Accelerometer ${state(kinds[0])}"
+        } else {
+            "Accelerometers: " + kinds.joinToString(" · ") { "${it.shortName.lowercase(Locale.getDefault())} ${state(it)}" }
+        }
+        accelCalText.visibility = View.VISIBLE
+    }
+
+    /**
+     * On connect: asks each sensor whether it's calibrated, offers the calibration to any
+     * that aren't (once per run of the app), then carries on with [then] either way.
+     * Firmware without the calibration says nothing about it and isn't offered one.
+     */
+    private fun offerAccelCalThen(then: () -> Unit) {
+        val bases = SensorKind.values().filter { it in rig.kinds }.mapNotNull { kind -> baseUrlFor(kind)?.let { kind to it } }
+        if (bases.isEmpty()) return then()
+        var waiting = bases.size
+        bases.forEach { (kind, base) ->
+            wifiSession.get(endpointUrl(base, "/status"), quiet = true) { body ->
+                val cal = body?.let { SensorStatus.parse(it) }?.accelCal
+                runOnUiThread {
+                    cal?.let { recordAccelCal(kind, it) }
+                    if (--waiting > 0) return@runOnUiThread
+                    if (connectionState != SensorConnectionState.SESSION_ACTIVE || isDestroyed) return@runOnUiThread
+                    val needed = bases.map { it.first }.filter { accelCals[it]?.ok == false && it !in accelCalOffered }
+                    if (needed.isEmpty()) return@runOnUiThread then()
+                    accelCalOffered += needed
+                    val which = if (needed.size == 2) "Neither sensor's accelerometer is" else
+                        "The ${needed[0].title.lowercase(Locale.getDefault())}'s accelerometer isn't"
+                    MaterialAlertDialogBuilder(this)
+                        .setTitle(if (needed.size == 2) "Calibrate the accelerometers?" else "Calibrate the accelerometer?")
+                        .setMessage(
+                            "$which calibrated yet, so everything measured against gravity (address posture, shaft " +
+                                "angles, the plane) can be off by a degree or two.\n\nIt takes about a minute: you rest " +
+                                "the sensor on a table in six positions. The sensor keeps the result, so it's a one-time job."
+                        )
+                        .setPositiveButton("Calibrate") { _, _ -> runAccelCal(needed, then) }
+                        .setNegativeButton("Not now") { _, _ -> then() }
+                        .setCancelable(false)
+                        .show()
+                }
+            }
+        }
+    }
+
+    /** The Calibrate pill: the sensor (or, with both, the one picked) is calibrated now. */
+    private fun onCalibrateClicked() {
+        if (accelCalActive) return
+        if (autoSessionActive || standCheckActive || recordPhase != RecordPhase.IDLE) {
+            Toast.makeText(this, "Finish or stop the recording first", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val afterwards = {
+            // The stand-up reading was an accelerometer reading too: worth retaking.
+            if (SensorKind.HIP in rig.kinds && standingReading != null && accelCals[SensorKind.HIP]?.ok == true) {
+                Toast.makeText(this, "Tap Redo on the stand check so it's taken with the calibrated accelerometer", Toast.LENGTH_LONG).show()
+            }
+        }
+        if (bothSensors && clubBaseUrl != null) {
+            MaterialAlertDialogBuilder(this)
+                .setTitle("Calibrate which sensor?")
+                .setItems(arrayOf("Hip sensor", "Club sensor", "Both, one after the other")) { _, which ->
+                    val kinds = when (which) {
+                        0 -> listOf(SensorKind.HIP)
+                        1 -> listOf(SensorKind.CLUB)
+                        else -> listOf(SensorKind.HIP, SensorKind.CLUB)
+                    }
+                    runAccelCal(kinds, afterwards)
+                }
+                .show()
+        } else {
+            runAccelCal(listOf(activeKind), afterwards)
+        }
+    }
+
+    /** Calibrates each of [queue] in turn, then runs [then] (not if the sensor disconnects meanwhile). */
+    private fun runAccelCal(queue: List<SensorKind>, then: () -> Unit) {
+        if (connectionState != SensorConnectionState.SESSION_ACTIVE || isDestroyed) {
+            accelCalActive = false
+            return
+        }
+        val kind = queue.firstOrNull()
+        val base = kind?.let { baseUrlFor(it) }
+        if (kind == null || base == null) {
+            accelCalActive = false
+            if (kind == null) then() else runAccelCal(queue.drop(1), then)
+            return
+        }
+        accelCalActive = true
+        accelCalDialog = AccelCalDialog(this, wifiSession, base, kind) { cal ->
+            accelCalDialog = null
+            cal?.let { recordAccelCal(kind, it) }
+            runAccelCal(queue.drop(1), then)
+        }.also { it.show() }
     }
 
     /**
@@ -2791,8 +3027,8 @@ class MainActivity : AppCompatActivity() {
     private fun showHotspotHelp(found: Set<SensorKind>) {
         val seen = when {
             found.isEmpty() -> "Neither sensor is on your hotspot."
-            SensorKind.HIP in found -> "The hip sensor is on your hotspot, but the club sensor isn't."
-            else -> "The club sensor is on your hotspot, but the hip sensor isn't."
+            SensorKind.HIP in found -> "The hip sensor answered on your hotspot, but the club sensor didn't."
+            else -> "The club sensor answered on your hotspot, but the hip sensor didn't."
         }
         MaterialAlertDialogBuilder(this)
             .setTitle("Both sensors need your hotspot")
@@ -2908,8 +3144,10 @@ class MainActivity : AppCompatActivity() {
         // months from now still corrects for how the sensor sat that day. So does its
         // place on the shared clock, which lines a pair up again.
         val reading = if (bothSensors && kind == SensorKind.CLUB) clubStandingReading else standingReading
-        val mountLine = reading?.let { if (kind == SensorKind.CLUB) ClubMount.csvLine(it, rockAxis) else BodyMount.csvLine(it, hingeReading) }.orEmpty()
-        val tagged = (stamp?.csvLine().orEmpty()) + mountLine + raw
+        val mountLine = reading?.let { if (kind == SensorKind.CLUB) ClubMount.csvLine(it) else BodyMount.csvLine(it, hingeReading) }.orEmpty()
+        // And the accelerometer calibration the sensor applied (a note only: the data is already corrected).
+        val calLine = accelCals[kind]?.csvLine().orEmpty()
+        val tagged = (stamp?.csvLine().orEmpty()) + calLine + mountLine + raw
         val club = selectedClub
         if (bothSensors) {
             runOnUiThread { offerRecording(Recording(kind, tagged, stamp, club)) }
@@ -2978,7 +3216,7 @@ class MainActivity : AppCompatActivity() {
                 hip = hipAnalysis,
                 clubSwing = clubAnalysis,
                 turnAverage = hip.latest?.turnAverage,
-                faceAverage = clubPart.latest?.faceAverage,
+                tempoAverage = clubPart.latest?.tempoAverage,
                 alignment = alignment,
                 sequence = sequence,
                 takeaway = takeaway
@@ -3071,8 +3309,8 @@ class MainActivity : AppCompatActivity() {
         analysis?.let {
             Log.d(
                 "MainActivity",
-                "club swing: arc=${it.summary.backswingArcDeg} face=${it.summary.faceAtImpactDeg} " +
-                    "speed=${it.summary.clubSpeedMph}mph impact=${it.quality.impactSource} frame=${it.quality.frameIssue}"
+                "club swing: arc=${it.summary.backswingArcDeg} tempo=${it.summary.tempoRatio} " +
+                    "peakShaft=${it.summary.peakShaftSpeedDps} impact=${it.quality.impactSource} frame=${it.quality.frameIssue}"
             )
         }
 
@@ -3086,18 +3324,18 @@ class MainActivity : AppCompatActivity() {
         if (entry != null && analysis != null) SwingMetrics.remember(entry, analysis, mount)
 
         val latest = analysis?.let {
-            // The face is what the card leads with, so it's the face that's compared.
-            val otherFaces = store.list()
+            // Tempo is what the card leads with, so it's the tempo that's compared.
+            val otherTempos = store.list()
                 .filter { other -> other.club == club && other.file.path != entry?.file?.path }
                 .mapNotNull { other ->
-                    (SwingMetrics.summaryFor(other) as? ClubSwingAnalysis.Summary)?.takeIf { s -> s.counts }?.faceAtImpactDeg
+                    (SwingMetrics.summaryFor(other) as? ClubSwingAnalysis.Summary)?.takeIf { s -> s.counts }?.tempoRatio
                 }
             LatestSwing(
                 club = club,
                 timestampMillis = entry?.timestampMillis ?: System.currentTimeMillis(),
                 hip = null,
                 clubSwing = it,
-                faceAverage = if (otherFaces.isEmpty()) null else otherFaces.average().toFloat()
+                tempoAverage = if (otherTempos.isEmpty()) null else otherTempos.average().toFloat()
             )
         }
         return Prepared(null, analysis, latest, savedEntry, samples.size)
@@ -3175,7 +3413,7 @@ class MainActivity : AppCompatActivity() {
         renderTakeaway(latest)
 
         latest.clubSwing?.takeIf { !(latest.isPair && summaryShowsHips) }?.let {
-            renderClubSummary(it, clubName, latest.faceAverage, latest.club)
+            renderClubSummary(it, clubName, latest.tempoAverage, latest.club)
             return
         }
         val hip = latest.hip ?: return
@@ -3294,7 +3532,7 @@ class MainActivity : AppCompatActivity() {
 
     /**
      * Both sensors: the first move. Do the hips and club start back together (one piece)
-     * or do the arms take it away alone, and does the face stay square or get rolled open?
+     * or do the arms take it away alone?
      */
     private fun renderTakeaway(latest: LatestSwing) {
         summaryTakeaway.visibility = if (latest.isPair) View.VISIBLE else View.GONE
@@ -3347,32 +3585,6 @@ class MainActivity : AppCompatActivity() {
             }
         )
 
-        // The face at shaft level, as the leading edge looks down the line.
-        val edge = t?.leadingEdgeFromVerticalDeg
-        val roll = t?.faceRollAtShaftLevelDeg
-        bindInsight(
-            takeawayFace, R.drawable.ic_angle, "Face at shaft level",
-            when {
-                edge == null -> roll?.let { String.format("%.0f° open", it) } ?: "—"
-                edge < SwingPair.EDGE_ROLLED_OPEN_DEG -> "Rolled open"
-                edge < SwingPair.EDGE_SQUARE_MIN_DEG -> "Toe up"
-                edge <= SwingPair.EDGE_SHUT_DEG -> "Square"
-                else -> "Shut"
-            },
-            when {
-                edge == null && roll != null -> "Rolled since address"
-                edge == null -> "Club didn't reach shaft level"
-                edge < 0f -> String.format("Leading edge %.0f° past vertical · rolled %.0f°", -edge, roll ?: 0f)
-                else -> String.format("Leading edge %.0f° from vertical · rolled %.0f°", edge, roll ?: 0f)
-            },
-            when {
-                edge == null -> null
-                edge < SwingPair.EDGE_ROLLED_OPEN_DEG -> R.color.status_alert
-                edge > SwingPair.EDGE_SHUT_DEG -> R.color.status_pending
-                else -> R.color.status_ok
-            }
-        )
-
         // Pace: how long the club took to get halfway back.
         val pace = t?.toShaftLevelMs
         bindInsight(
@@ -3384,11 +3596,8 @@ class MainActivity : AppCompatActivity() {
         )
 
         val notes = listOfNotNull(
-            "The club wasn't twirled on connect, so face numbers are rougher than usual.".takeIf {
+            "The club wasn't twirled on connect, so club angles are rougher than usual.".takeIf {
                 clubSwing?.quality?.shaftFromReading == false
-            },
-            "The club wasn't rocked on connect, so the face's direction was guessed from the shaft at address.".takeIf {
-                clubSwing?.quality?.shaftFromReading == true && !clubSwing.quality.faceFromReading
             },
             "Timing between the sensors is approximate (the club sensor had lost the hip sensor's clock).".takeIf {
                 latest.alignment?.exact == false
@@ -3410,49 +3619,33 @@ class MainActivity : AppCompatActivity() {
     // --- Latest club swing ---
 
     /**
-     * The club card leads with the face at impact -- where the ball starts -- with the
-     * speed, tempo and the shaft's path through the swing in the tiles under it.
+     * The club card leads with tempo, the club's surest number, with the shaft's speed, plane
+     * and positions in the tiles under it. The face, clubhead speed and shaft lean at impact
+     * aren't shown: setup by hand can't pin them down closely enough to coach from.
      */
-    private fun renderClubSummary(a: ClubSwingAnalysis, clubName: String, averageFace: Float?, clubCode: String) {
+    private fun renderClubSummary(a: ClubSwingAnalysis, clubName: String, averageTempo: Float?, clubCode: String) {
         val s = a.summary
         val q = a.quality
-        val face = s.faceAtImpactDeg
-        summaryPeakTurn.text = face?.let { String.format("%.1f°", abs(it)) } ?: "—"
-        summaryHeroLabel.text = when {
-            face == null -> "Face at impact"
-            abs(face) < 0.5f -> "Face square at impact"
-            face > 0f -> "Face open at impact"
-            else -> "Face closed at impact"
-        }
-        // Against this club's other swings: is the face doing what it usually does?
+        val tempo = s.tempoRatio
+        summaryPeakTurn.text = tempo?.let { String.format("%.1f:1", it) } ?: "—"
+        summaryHeroLabel.text = "Tempo · back to down"
         summaryDelta.text = when {
-            face == null -> if (q.swingDetected) "Impact not measured" else "No swing found"
-            averageFace == null -> "First $clubName swing"
-            abs(face - averageFace) < 0.5f -> "Right on your $clubName avg"
-            face > averageFace -> String.format("%.1f° more open than your %s avg", face - averageFace, clubName)
-            else -> String.format("%.1f° more closed than your %s avg", averageFace - face, clubName)
+            tempo == null -> if (q.swingDetected) "Needs a full swing" else "No swing found"
+            averageTempo == null -> "First $clubName swing"
+            abs(tempo - averageTempo) < 0.05f -> "Right on your $clubName avg"
+            else -> String.format("%+.1f vs %s avg", tempo - averageTempo, clubName)
         }
 
         renderClubWarnings(q)
         renderClubInsights(s, q, clubCode)
         renderDataLine(q.sampleRateHz, q.sampleCount, q.hasGaps, q.maxGapMs)
-        // Face numbers run from address, where the face is taken as aimed at the target. With
-        // the rock, the shaft's lean there is measured against that face.
-        val aim = s.addressShaftLeanDeg?.let {
-            when {
-                abs(it) < 1f -> "Shaft straight up and down at address"
-                it > 0f -> String.format("Hands %.0f° ahead at address", it)
-                else -> String.format("Hands %.0f° behind the ball at address", -it)
-            }
-        } ?: if (q.frameIssue == null) "Face measured from address" else null
-        aim?.let { summaryDataLine.text = "$it · ${summaryDataLine.text}" }
     }
 
     private fun renderClubWarnings(q: ClubSwingAnalysis.Quality) {
         val messages = buildList {
             when (q.frameIssue) {
                 ClubSwingAnalysis.FrameIssue.NO_GRAVITY -> add(
-                    "There's no still moment at address to tell which way is up, so face, plane and arc " +
+                    "There's no still moment at address to tell which way is up, so plane and arc " +
                         "can't be measured. Hold the club still behind the ball until the cue."
                 )
                 ClubSwingAnalysis.FrameIssue.SHAFT_VERTICAL -> add(
@@ -3465,20 +3658,20 @@ class MainActivity : AppCompatActivity() {
             }
             if (q.swingDetected && q.impactSource == ClubSwingAnalysis.ImpactSource.SHAFT_RETURN) add(
                 "No ball strike found (a practice swing?), so impact is taken where the shaft came back to " +
-                    "address. Impact numbers may read a few milliseconds late."
+                    "address. The downswing time may read a few milliseconds long."
             )
             if (q.frameIssue == null && !q.shaftFromReading) add(
                 "No twirl for this swing, so the shaft's line through the sensor was guessed at " +
-                    "address. Twirl the club on connect (or tap Redo) for exact face numbers."
+                    "address. Twirl the club on connect (or tap Redo) for exact plane and shaft angles."
             )
             if (q.movedAtSetup) add(
                 String.format(
-                    "The club was moving at address (%.0f°/s), so the face's starting aim may be off. Hold still until the cue.",
+                    "The club was moving at address (%.0f°/s), so plane and shaft angles may be off. Hold still until the cue.",
                     q.setupMotionDps
                 )
             )
             q.gyroSaturatedAtDps?.let {
-                add(String.format("The swing hit the sensor's %.0f°/s limit — real speed and face rotation were higher.", it))
+                add(String.format("The swing hit the sensor's %.0f°/s limit — the real speed was higher.", it))
             }
             if (q.hasGaps) add("The sensor dropped samples (longest gap ${q.maxGapMs} ms); angles may be slightly off.")
         }
@@ -3488,27 +3681,24 @@ class MainActivity : AppCompatActivity() {
     private fun renderClubInsights(s: ClubSwingAnalysis.Summary, q: ClubSwingAnalysis.Quality, clubCode: String) {
         val clipped = q.gyroSaturatedAtDps != null
 
-        // Club speed: shaft rotation at impact times the club's reach. An estimate.
-        val mph = s.clubSpeedMph
+        // How fast the shaft itself turned, straight from the gyro: for comparing like with like.
+        val peak = s.peakShaftSpeedDps
+        val early = s.peakSpeedBeforeImpactMs
         bindInsight(
-            insightSpeed, R.drawable.ic_bolt, "Club speed (est.)",
+            insightSpeed, R.drawable.ic_bolt, "Peak shaft speed",
+            peak?.let { valueWithUnit(String.format(if (clipped) "%,.0f+" else "%,.0f", it), "°/s") } ?: "—",
             when {
-                mph == null -> "—"
-                clipped -> valueWithUnit(String.format("%.0f+", mph), "mph")
-                else -> valueWithUnit(String.format("%.0f", mph), "mph")
-            },
-            when {
-                s.shaftSpeedAtImpactDps == null -> "Impact not captured"
-                (s.peakSpeedBeforeImpactMs ?: 0L) >= 15L ->
-                    String.format("Shaft %,.0f°/s · peaked %d ms early", s.shaftSpeedAtImpactDps, s.peakSpeedBeforeImpactMs)
-                else -> String.format("Shaft %,.0f°/s · peaked at impact", s.shaftSpeedAtImpactDps)
+                peak == null -> "Downswing not captured"
+                early == null -> "Compare with this club only"
+                early >= 15L -> "Peaked $early ms before impact"
+                else -> "Peaked at impact"
             }
         )
 
-        // Tempo: backswing time vs downswing time (the classic 3 : 1).
+        // The times behind the tempo.
         bindInsight(
-            insightTempo, R.drawable.ic_timer, "Tempo",
-            s.tempoRatio?.let { String.format("%.1f : 1", it) } ?: "—",
+            insightTempo, R.drawable.ic_timer, "Swing time",
+            s.downswingMs?.let { down -> s.backswingMs?.let { back -> String.format("%.2f s", (back + down) / 1000f) } } ?: "—",
             if (s.backswingMs != null && s.downswingMs != null) {
                 String.format("%.2f s back · %.2f s down", s.backswingMs / 1000f, s.downswingMs / 1000f)
             } else {
@@ -3516,36 +3706,16 @@ class MainActivity : AppCompatActivity() {
             }
         )
 
-        // Face rotation: how far it opened going back, and how much it closed coming down.
-        val closure = s.faceClosureDeg
         bindInsight(
-            insightSetup, R.drawable.ic_rotate, "Face closure",
-            closure?.let { String.format("%.0f°", it) } ?: "—",
-            when {
-                closure == null -> "Needs a full swing"
-                s.faceRotationAtTopDeg != null && s.peakClosureRateDps != null ->
-                    String.format("%.0f° open at top · up to %,.0f°/s", s.faceRotationAtTopDeg, s.peakClosureRateDps)
-                else -> "From the top to impact"
-            }
+            insightSetup, R.drawable.ic_angle, "Shaft at address",
+            s.addressShaftAngleDeg?.let { String.format("%.0f°", it) } ?: "—",
+            "From the ground"
         )
 
-        // Shaft lean at impact against how it sat at address.
-        val lean = s.shaftLeanAtImpactDeg
-        val change = s.shaftAngleChangeAtImpactDeg
         bindInsight(
-            insightPosture, R.drawable.ic_angle, "Shaft lean",
-            when {
-                lean == null -> "—"
-                abs(lean) < 1f -> "As address"
-                lean > 0f -> String.format("%.0f° forward", lean)
-                else -> String.format("%.0f° back", -lean)
-            },
-            when {
-                lean == null -> "At impact"
-                change == null || abs(change) < 1f -> "vs address · same shaft angle"
-                change > 0f -> String.format("vs address · %.0f° more upright", change)
-                else -> String.format("vs address · %.0f° flatter", -change)
-            }
+            insightPosture, R.drawable.ic_rotate, "Backswing length",
+            s.backswingArcDeg?.let { String.format("%.0f°", it) } ?: "—",
+            if (s.backswingArcDeg == null) "Needs a full swing" else "Around the hands · 270° is parallel"
         )
 
         // Swing plane: the downswing's tilt against the backswing's.

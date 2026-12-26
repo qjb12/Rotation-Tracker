@@ -186,7 +186,40 @@
                                 android:maxLines="1"
                                 android:ellipsize="end"
                                 android:text="Not connected"/>
+
+                            <!-- Connected only: whether each sensor's accelerometer is calibrated. -->
+                            <TextView
+                                android:id="@+id/accelCalText"
+                                style="@style/Text.Caption"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="2dp"
+                                android:maxLines="2"
+                                android:ellipsize="end"
+                                android:visibility="gone"/>
                         </LinearLayout>
+
+                        <!-- Connected only: the 6-position accelerometer calibration. -->
+                        <TextView
+                            android:id="@+id/sensorCalibratePill"
+                            style="@style/Text.Caption"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:minHeight="32dp"
+                            android:gravity="center"
+                            android:background="@drawable/pill_neutral"
+                            android:foreground="?attr/selectableItemBackgroundBorderless"
+                            android:clickable="true"
+                            android:focusable="true"
+                            android:paddingStart="12dp"
+                            android:paddingEnd="12dp"
+                            android:paddingTop="4dp"
+                            android:paddingBottom="4dp"
+                            android:contentDescription="Calibrate accelerometer"
+                            android:visibility="gone"
+                            android:text="Calibrate"
+                            android:textColor="@color/ink"
+                            android:textSize="12sp"/>
 
                         <!-- Picks the other sensor; only while disconnected. -->
                         <TextView
@@ -310,6 +343,16 @@
                         android:layout_marginTop="6dp"
                         android:gravity="center"
                         android:text="Connect your sensor to start recording"/>
+
+                    <!-- During the twirl, when the club has been calibrated before. -->
+                    <Button
+                        android:id="@+id/lastClubReadingsButton"
+                        style="@style/MomentButton"
+                        android:layout_width="wrap_content"
+                        android:layout_height="40dp"
+                        android:layout_marginTop="10dp"
+                        android:visibility="gone"
+                        android:text="Use last calibration"/>
 
                     <!-- Hands-free only, after unlocking: put the pocket lock back on. -->
                     <Button
@@ -953,7 +996,7 @@
                             android:visibility="gone"/>
                     </LinearLayout>
 
-                    <!-- Both sensors: the takeaway, hips and face against the club's progress -->
+                    <!-- Both sensors: the takeaway, hips against the club's progress -->
                     <LinearLayout
                         android:id="@+id/summaryTakeaway"
                         android:layout_width="match_parent"
@@ -999,20 +1042,11 @@
                             android:layout_marginTop="8dp">
 
                             <include
-                                android:id="@+id/takeawayFace"
-                                layout="@layout/view_insight_tile"
-                                android:layout_width="0dp"
-                                android:layout_height="match_parent"
-                                android:layout_weight="1"
-                                android:layout_marginEnd="4dp"/>
-
-                            <include
                                 android:id="@+id/takeawayPace"
                                 layout="@layout/view_insight_tile"
                                 android:layout_width="0dp"
                                 android:layout_height="match_parent"
-                                android:layout_weight="1"
-                                android:layout_marginStart="4dp"/>
+                                android:layout_weight="1"/>
                         </LinearLayout>
 
                         <TextView

@@ -33,7 +33,9 @@ data class SensorStatus(
     /** Club unit: recording whenever the hip unit starts a swing (both-sensors mode). */
     val followOn: Boolean = false,
     /** On the shared clock: always for the hip unit (it is the clock); the club when it hears the hip. Null on older firmware. */
-    val syncOk: Boolean? = null
+    val syncOk: Boolean? = null,
+    /** The sensor's accelerometer calibration (applied by the sensor itself); null on older firmware. */
+    val accelCal: AccelCal? = null
 ) {
     /** The sensor this is, as far as it says; older firmware is always the hip unit. */
     val kind: SensorKind get() = SensorKind.fromUnit(unit)
@@ -105,7 +107,8 @@ data class SensorStatus(
                 unit = UNIT.find(json)?.groupValues?.get(1),
                 gyroRangeDps = GYRO_DPS.find(json)?.groupValues?.get(1)?.toIntOrNull(),
                 followOn = FOLLOW.find(json)?.groupValues?.get(1) == "true",
-                syncOk = SYNC_OK.find(json)?.groupValues?.get(1)?.let { it == "true" }
+                syncOk = SYNC_OK.find(json)?.groupValues?.get(1)?.let { it == "true" },
+                accelCal = AccelCal.parse(json)
             )
         }
     }

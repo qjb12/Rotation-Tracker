@@ -85,8 +85,7 @@ enum class CompareMetric(
 }
 
 /**
- * The club sensor's numbers. Face angles are against the address aim, + open; speeds
- * and tempo as the replay shows them.
+ * The club sensor's numbers: only the ones it measures closely enough to compare.
  */
 enum class ClubCompareMetric(
     override val title: String,
@@ -96,38 +95,19 @@ enum class ClubCompareMetric(
     private val gapUnit: String,
     private val gapDecimals: Int = 0
 ) : CompareStat {
-    CLUB_SPEED(
-        "Club speed", "Estimated from shaft speed at impact and the club's length",
-        average { it.clubSpeedMph }, { String.format("%.0f mph", it) }, " mph"
+    TEMPO(
+        "Tempo", "Backswing time ÷ downswing time (top to impact)",
+        average { it.tempoRatio }, { String.format("%.1f : 1", it) }, "", 1
+    ),
+    TEMPO_SPREAD(
+        "Tempo consistency", "Swing-to-swing spread in tempo · smaller is more repeatable",
+        spread { it.tempoRatio }, { String.format("±%.2f", it) }, "", 2
     ),
     SHAFT_SPEED(
         "Peak shaft speed", "Fastest the shaft swings coming down",
         average { it.peakShaftSpeedDps }, { String.format("%,.0f°/s", it) }, "°/s"
     ),
-    FACE(
-        "Face at impact", "Against your address aim · + open, − closed",
-        average { it.faceAtImpactDeg }, ::signedFace, "°", 1
-    ),
-    FACE_SPREAD(
-        "Face consistency", "Swing-to-swing spread of the face at impact · smaller is more repeatable",
-        spread { it.faceAtImpactDeg }, { String.format("±%.1f°", it) }, "°", 1
-    ),
-    FACE_CLOSURE(
-        "Face closure", "How far the face rotates closed from the top to impact",
-        average { it.faceClosureDeg }, ::degrees, "°"
-    ),
-    CLOSURE_RATE(
-        "Peak closure rate", "Fastest the face rotates closed coming down",
-        average { it.peakClosureRateDps }, { String.format("%,.0f°/s", it) }, "°/s"
-    ),
-    TEMPO(
-        "Tempo", "Backswing time ÷ downswing time (top to impact)",
-        average { it.tempoRatio }, { String.format("%.1f : 1", it) }, "", 1
-    ),
-    SHAFT_LEAN(
-        "Shaft lean at impact", "Against address · + hands further ahead",
-        average { it.shaftLeanAtImpactDeg }, { String.format("%+.0f°", it) }, "°"
-    ),
+    BACK_PLANE("Backswing plane", "Tilt from the ground going back", average { it.backswingPlaneDeg }, ::degrees, "°"),
     PLANE_SHIFT(
         "Plane shift", "Downswing plane against the backswing's · + steeper, − flatter",
         average { it.planeShiftDeg }, { String.format("%+.0f°", it) }, "°"
@@ -143,13 +123,6 @@ enum class ClubCompareMetric(
 }
 
 private fun degrees(value: Float) = String.format("%.0f°", value)
-
-/** "2.1° open", "1.4° closed", "Square". */
-fun signedFace(value: Float): String = when {
-    abs(value) < 0.5f -> "Square"
-    value > 0f -> String.format("%.1f° open", value)
-    else -> String.format("%.1f° closed", -value)
-}
 
 /** Average over the swings where it could be measured; null if none could. */
 private fun <S> average(pick: (S) -> Float?): (List<S>) -> Float? = { summaries ->

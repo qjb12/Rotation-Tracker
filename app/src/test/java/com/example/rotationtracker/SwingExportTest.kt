@@ -101,9 +101,9 @@ class SwingExportTest {
         assertEquals(listOf("Dr", "3w", "Hyb", "Di", "4i", "7i", "PW", "GW", "SW"), bag.sortedBy { SwingExport.bagRank(it) })
     }
 
-    private fun clubSummary(mph: Float?, face: Float?) = ClubSwingAnalysis.EMPTY_SUMMARY.copy(
-        backswingArcDeg = 265f, backswingMs = 800L, downswingMs = mph?.let { 270L }, tempoRatio = 2.96f,
-        clubSpeedMph = mph, faceAtImpactDeg = face, backswingPlaneDeg = 55f, downswingPlaneDeg = 52f
+    private fun clubSummary(shaftDps: Float?) = ClubSwingAnalysis.EMPTY_SUMMARY.copy(
+        backswingArcDeg = 265f, backswingMs = 800L, downswingMs = shaftDps?.let { 270L }, tempoRatio = 2.96f,
+        peakShaftSpeedDps = shaftDps, backswingPlaneDeg = 55f, downswingPlaneDeg = 52f
     )
 
     private val clubQuality = ClubSwingAnalysis.Quality(
@@ -119,18 +119,18 @@ class SwingExportTest {
             listOf(swing("Ann", "7i", 1_000, summary(40f))),
             listOf("Ann"), 0L, utc,
             clubSwings = listOf(
-                ExportedClubSwing("Ann", "Dr", 2_000, 2999L, clubSummary(100f, 2f), clubQuality, 3f),
-                ExportedClubSwing("Ann", "Dr", 3_000, 2999L, clubSummary(110f, -4f), clubQuality, 3f),
+                ExportedClubSwing("Ann", "Dr", 2_000, 2999L, clubSummary(1800f), clubQuality, 3f),
+                ExportedClubSwing("Ann", "Dr", 3_000, 2999L, clubSummary(1900f), clubQuality, 3f),
                 // Never came down through impact: listed, but not averaged.
-                ExportedClubSwing("Ann", "Dr", 4_000, 2999L, clubSummary(null, null), clubQuality, null)
+                ExportedClubSwing("Ann", "Dr", 4_000, 2999L, clubSummary(null), clubQuality, null)
             )
         )
         // The hip tables are untouched.
         assertTrue(section(report, "averages").any { it.startsWith("Ann,7 Iron,peak_turn_deg,1,") })
 
         assertEquals(
-            "Ann,Driver,club_speed_mph,2,105.00,5.00,100.0,105.0,110.0",
-            section(report, "club_averages").single { it.startsWith("Ann,Driver,club_speed_mph,") }
+            "Ann,Driver,peak_shaft_speed_dps,2,1850.0,50.0,1800,1850,1900",
+            section(report, "club_averages").single { it.startsWith("Ann,Driver,peak_shaft_speed_dps,") }
         )
         assertEquals(
             "Ann,Driver,plane_shift_deg,2,-3.00,0.00,-3.0,-3.0,-3.0",
@@ -146,7 +146,9 @@ class SwingExportTest {
         val last = header.zip(rows.last().split(',')).toMap()
         assertEquals(header.size, rows.last().split(',').size)
         assertEquals("no", last["counted"])
-        assertEquals("", last["club_speed_mph"])
+        assertEquals("", last["peak_shaft_speed_dps"])
+        // What the sensor can't measure closely enough stays out of the file.
+        assertTrue(header.none { "face" in it || "mph" in it || "lean" in it })
         assertEquals("STRIKE", last["impact_from"])
         assertEquals("", last["shaft_off_axis_deg"])
     }

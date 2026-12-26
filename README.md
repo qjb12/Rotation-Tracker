@@ -12,17 +12,18 @@ You can use either sensor alone or both together. You can also explore the app w
 - Backswing time and tempo
 
 **Club**
-- Face angle at impact relative to address, and how fast the face closes
+- Tempo, with backswing and downswing times
 - Swing plane going back and coming down
 - Shaft position at the top, compared with a target for the club you're using
-- Shaft lean at address, and how it changes by impact
-- Shaft speed, with an estimated clubhead speed
+- Shaft angle at address and backswing length
+- Peak shaft speed, for comparing your own swings with the same club
 
 **Both together**
 - The order in which hips and club start, peak and reach the top
+- Hip turn when the shaft is level, and at impact
 - How much the shaft lifts for each degree of hip turn in the backswing
 
-Each swing can be replayed in slow motion with face-on, clubface and down-the-line views. Swings are saved per player and per club, with trends, comparisons and a text export.
+Each swing can be replayed in slow motion with face-on and down-the-line views. Swings are saved per player and per club, with trends, comparisons and a text export.
 
 ## Hardware
 
@@ -65,7 +66,7 @@ The app builds without a `.env` file, and the Preview player works, but it can't
 
 1. **Turn on your phone's hotspot**, on the 2.4 GHz band, with the name and password from your `.env`.
 2. **Switch on the sensors.** They look for the hotspot for one minute. After that, each starts its own Wi-Fi network instead, and the phone can only reach one at a time. To search again, switch the sensor off and on.
-3. **Choose your sensors in the app and connect.**
+3. **Choose your sensors in the app and connect.** If a sensor's accelerometer isn't calibrated yet, the app offers to do it first (see [Calibrate the accelerometers](#calibrate-the-accelerometers)).
 4. **Take the setup readings.** The app walks you through the ones your sensors need:
 
    | Sensor | Move | What it tells the app |
@@ -73,20 +74,30 @@ The app builds without a `.env` file, and the Preview player works, but it can't
    | Hip | Stand tall and still | How the clip leans on your belt |
    | Hip | Hinge into your address posture and hold | How far round your waist the clip sits |
    | Club | Roll the grip back and forth in your fingers | Where the shaft runs through the sensor |
-   | Club | Sole the club and rock your hands toward the target and back | Which way the face points |
 
-   You can skip a reading, but the numbers that depend on it will be rougher. Retake them whenever a sensor moves.
+   You can skip a reading, but the numbers that depend on it will be rougher. Retake them whenever a sensor moves. If the club sensor hasn't moved since its last twirl, tap **Use last calibration** instead. If you twirl again, the app shows how far the result is from last time; with the sensor untouched, expect a degree or two.
 5. **Pick your club, address the ball and hold still** for about 1.5 seconds. The phone buzzes when recording starts. Then swing.
 6. **Step away** before the next swing, so the sensor knows to start over.
 
 With both sensors on, your still hold at the hips starts both recordings, and a shared clock lines them up.
 
+## Calibrate the accelerometers
+
+Everything the app measures against gravity, such as posture, shaft angles and the swing plane, depends on the accelerometer reading true. A typical uncalibrated sensor can be off by a degree or two. Calibrate each sensor once; it saves the result in its own memory and keeps it after restarts.
+
+1. Connect, then tap **Calibrate** on the sensor card. With both sensors, pick which one.
+2. Take the sensor off your belt or club and rest it on a flat, steady table. If its case has no flat sides, calibrate before closing it up, with the sensor board taped squarely to a small box. The board doesn't need to sit square in the case afterwards.
+3. For each of the six steps, turn the box so the named side faces straight up, let go, and tap **Measure**. The sensor needs a still second, and the dialog shows which side is up right now and how far it's tilted. Aim for close to 0°; more than 10° is turned down. The X and Y arrows are printed on the sensor board, and +Z is the side with the chips.
+4. The sensor works out an offset and scale for each axis, checks they're plausible, and shows them.
+
+The sensor corrects its own readings from then on, so swings recorded before and after calibration aren't directly comparable. Each saved swing notes the calibration in use in a `# accelcal` line at the top of its data. After calibrating the hip sensor, tap **Redo** on the stand check, because that reading uses the accelerometer.
+
 ## How far to trust the numbers
 
 - **Angles and rotation speeds** come directly from the sensors, and drift is corrected again before every swing.
-- **The face angle is relative to address.** It shows how the face changed from your setup, not where it points on the course.
+- **Face angle, clubhead speed and shaft lean at impact aren't shown.** A sensor strapped on by hand can't measure them closely enough to be useful. Each swing's raw data is saved, so they could be added later.
 - **Hand position is modeled.** The sensors can't see where your hands are, so the clubhead path in the replay is an illustration. The plane angles shown with it are measured.
-- **Clubhead speed is an estimate**, based on shaft speed and club length.
+- **Shaft speed isn't clubhead speed.** It's how fast the shaft rotates, so compare it only between swings with the same club.
 - **Targets for the top of the swing** are starting points, not an established standard. Change them in [ClubCatalog.kt](app/src/main/java/com/example/rotationtracker/ClubCatalog.kt).
 
 ## Find your way around the code
@@ -99,6 +110,7 @@ App code is in `app/src/main/java/com/example/rotationtracker/`:
 | `SwingAnalysis.kt` | Hip measurements |
 | `ClubSwingAnalysis.kt` | Club measurements |
 | `BodyMount.kt`, `ClubMount.kt` | Turn the setup readings into how each sensor is mounted |
+| `AccelCal.kt`, `AccelCalDialog.kt` | The 6-position accelerometer calibration (the sensor does the maths and applies it) |
 | `SwingPair.kt` | Lines up hip and club recordings of the same swing |
 | `SensorKind.kt`, `SensorFinder.kt`, `WifiSessionManager.kt` | Find and connect to the sensors |
 | `PreviewSwings.kt` | Generates the simulated swings |

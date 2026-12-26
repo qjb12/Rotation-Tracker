@@ -24,55 +24,67 @@ private const val TAG = "SensorFinder"
  * locally), so this runs with the process unbound.
  *
  * Blocking: call off the main thread. Takes ~0.2 s when the cached addresses still
- * answer, a couple of seconds for a full scan.
+ * answer, a couple of seconds for a full scan. A sensor that misses the quick scan (a
+ * first packet lost or slow on a busy hotspot) gets a second, more patient one.
  */
 object SensorFinder {
 
-    private const val PROBE_CONNECT_MS = 400
-    private const val PROBE_READ_MS = 700
-    private const val SCAN_THREADS = 48
-    private const val SCAN_LIMIT_MS = 6000L
+    private class Pass(val connectMs: Int, val readMs: Int, val limitMs: Long)
 
-    /** Base URLs ("http://a.b.c.d") of the [wanted] sensors that answered. */
-    fun find(context: Context, wanted: Set<SensorKind>): Map<SensorKind, String> {
-        val found = ConcurrentHashMap<SensorKind, String>()
+    private val QUICK = Pass(connectMs = 400, readMs = 700, limitMs = 6000L)
+    private val PATIENT = Pass(connectMs = 1500, readMs = 2500, limitMs = 15000L)
+    private const val SCAN_THREADS = 48
+
+    /**
+     * [urls]: base URLs ("http://a.b.c.d") of the wanted sensors that answered.
+     * [duplicated]: a unit that two boards both say they are, i.e. one has the wrong sketch.
+     */
+    class Result(val urls: Map<SensorKind, String>, val duplicated: SensorKind?)
+
+    fun find(context: Context, wanted: Set<SensorKind>): Result {
+        val answers = ConcurrentHashMap<String, SensorKind>()   // address to the unit there
+        fun complete() = answers.values.containsAll(wanted)
 
         // 1. Where each was last time.
         for (kind in wanted) {
             val ip = SensorPrefs.lastHotspotIp(context, kind) ?: continue
-            if (probe(ip) == kind) found[kind] = ip
+            probe(ip, QUICK)?.let { answers[ip] = it }
         }
 
-        // 2. Everything on the hotspot's subnet.
-        if (!found.keys.containsAll(wanted)) {
-            val hosts = candidateHosts()
-            Log.d(TAG, "scanning ${hosts.size} addresses for ${wanted - found.keys}")
-            if (hosts.isNotEmpty()) {
-                val pool = Executors.newFixedThreadPool(SCAN_THREADS)
-                for (ip in hosts) {
-                    pool.execute {
-                        if (found.keys.containsAll(wanted)) return@execute
-                        val kind = probe(ip) ?: return@execute
-                        if (kind in wanted) found.putIfAbsent(kind, ip)
-                    }
+        // 2. Everything on the hotspot's subnet, then again with longer waits.
+        for (pass in listOf(QUICK, PATIENT)) {
+            if (complete()) break
+            val hosts = candidateHosts().filter { !answers.containsKey(it) }
+            Log.d(TAG, "scanning ${hosts.size} addresses (${pass.connectMs} ms each), have $answers")
+            if (hosts.isEmpty()) break
+            val pool = Executors.newFixedThreadPool(SCAN_THREADS)
+            for (ip in hosts) {
+                pool.execute {
+                    if (!complete()) probe(ip, pass)?.let { answers[ip] = it }
                 }
-                pool.shutdown()
-                runCatching { pool.awaitTermination(SCAN_LIMIT_MS, TimeUnit.MILLISECONDS) }
-                pool.shutdownNow()
             }
+            pool.shutdown()
+            runCatching { pool.awaitTermination(pass.limitMs, TimeUnit.MILLISECONDS) }
+            pool.shutdownNow()
+            // Two boards claiming one unit: looking longer won't turn up the other.
+            if (duplicated(answers) != null) break
         }
 
+        val found = answers.entries.filter { it.value in wanted }.associate { it.value to it.key }
         found.forEach { (kind, ip) -> SensorPrefs.saveHotspotIp(context, kind, ip) }
-        Log.d(TAG, "found: $found")
-        return found.mapValues { (_, ip) -> "http://$ip" }
+        Log.d(TAG, "found: $answers")
+        return Result(found.mapValues { (_, ip) -> "http://$ip" }, duplicated(answers))
     }
 
+    private fun duplicated(answers: Map<String, SensorKind>): SensorKind? =
+        answers.values.groupingBy { it }.eachCount().entries.firstOrNull { it.value > 1 }?.key
+
     /** Which sensor answers at [ip], or null if none does. */
-    private fun probe(ip: String): SensorKind? {
+    private fun probe(ip: String, pass: Pass): SensorKind? {
         return try {
             val connection = URL("http://$ip/status").openConnection() as HttpURLConnection
-            connection.connectTimeout = PROBE_CONNECT_MS
-            connection.readTimeout = PROBE_READ_MS
+            connection.connectTimeout = pass.connectMs
+            connection.readTimeout = pass.readMs
             try {
                 if (connection.responseCode != HttpURLConnection.HTTP_OK) return null
                 val body = connection.inputStream.bufferedReader().use { it.readText() }

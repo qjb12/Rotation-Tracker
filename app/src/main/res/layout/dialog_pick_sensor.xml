@@ -132,7 +132,7 @@
                     android:layout_height="wrap_content"
                     android:layout_marginTop="2dp"
                     android:textSize="12sp"
-                    android:text="On the shaft · face, club speed, plane, tempo"/>
+                    android:text="On the shaft · tempo, plane, top position, shaft speed"/>
 
                 <TextView
                     android:id="@+id/pickClubLast"

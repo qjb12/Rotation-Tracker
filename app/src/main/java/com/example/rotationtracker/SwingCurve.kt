@@ -47,7 +47,6 @@ class SwingCurve(val traces: Map<String, FloatArray>) {
         // Club sensor
         const val ARC = "arc"
         const val SHAFT_SPEED = "shaft_speed"
-        const val FACE_ROTATION = "face_rotation"
 
         /** Null when there's no top to line up on (no clear swing in the recording). */
         fun of(analysis: SwingAnalysis): SwingCurve? {
@@ -70,8 +69,7 @@ class SwingCurve(val traces: Map<String, FloatArray>) {
             return SwingCurve(
                 mapOf(
                     ARC to resample(times, analysis.arcDeg, topMs),
-                    SHAFT_SPEED to resample(times, analysis.shaftSpeedDps, topMs),
-                    FACE_ROTATION to resample(times, analysis.faceRotationDeg, topMs)
+                    SHAFT_SPEED to resample(times, analysis.shaftSpeedDps, topMs)
                 )
             )
         }
@@ -153,11 +151,7 @@ enum class ClubOverlayMetric(
         "Swing arc", "Clubhead around the hands, face-on · about 270° at a parallel top, 0 at the ball",
         "°", "°", SwingCurve.ARC
     ),
-    SHAFT_SPEED("Shaft speed", "How fast the shaft swings, in °/s", "°/s", "", SwingCurve.SHAFT_SPEED),
-    FACE_ROTATION(
-        "Face rotation", "Roll about the shaft since address · above 0 open, below 0 closed",
-        "°", "°", SwingCurve.FACE_ROTATION
-    );
+    SHAFT_SPEED("Shaft speed", "How fast the shaft swings, in °/s", "°/s", "", SwingCurve.SHAFT_SPEED);
 
     override fun pick(curve: SwingCurve) = curve.trace(key)
 }
