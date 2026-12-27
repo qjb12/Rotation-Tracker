@@ -94,10 +94,31 @@ The sensor corrects its own readings from then on, so swings recorded before and
 
 ## How far to trust the numbers
 
-- **Angles and rotation speeds** come directly from the sensors, and drift is corrected again before every swing.
+> **Hardware upgrade in progress:** the motion sensor (IMU) is being upgraded to a board that can withstand higher g-forces. The current ISM330DHCX measures up to 16 g, and the club sensor normally goes past that in the downswing. The app doesn't rely on the accelerometer while it's over the limit, so the numbers below still apply to the current board. This section will be updated once the new one has been tested.
+
+None of these numbers have been checked against a launch monitor or motion-capture system yet. They're best for comparing your own swings and spotting changes, not for matching a coach's or a simulator's figures.
+
+| Numbers | Trust | What they depend on |
+|---|---|---|
+| Tempo, swing times, order of hips and club | Highest | Mostly timing, so sensor placement matters little |
+| Hip turn and rotation speed | High | Standing tall and still for the setup reading |
+| Peak shaft speed | High, for the same club | The twirl, and the sensor staying put on the shaft |
+| Swing plane, shaft at the top, shaft at address, backswing length | Good | The twirl and the accelerometer calibration |
+| Hip bend and tilt | Good | Both hip setup readings and the accelerometer calibration |
+
+In simulated swings with the twirl reading 2° off, plane and top-of-swing angles stayed within 3°, peak shaft speed within 3% and tempo within 0.15. Real swings add other errors, such as a sensor slipping, so don't read much into a difference of a few degrees between two swings. Look for a pattern over several.
+
+**To get the best numbers:**
+
+- Calibrate each accelerometer once.
+- Fasten the sensors tightly, and redo the setup readings if one moves.
+- Hold still at address. The app uses that moment to correct sensor drift before every swing.
+
+**What the app leaves out or estimates:**
+
 - **Face angle, clubhead speed and shaft lean at impact aren't shown.** A sensor strapped on by hand can't measure them closely enough to be useful. Each swing's raw data is saved, so they could be added later.
+- **Shaft speed isn't clubhead speed.** It's how fast the shaft rotates, in degrees per second, so compare it only between swings with the same club.
 - **Hand position is modeled.** The sensors can't see where your hands are, so the clubhead path in the replay is an illustration. The plane angles shown with it are measured.
-- **Shaft speed isn't clubhead speed.** It's how fast the shaft rotates, so compare it only between swings with the same club.
 - **Targets for the top of the swing** are starting points, not an established standard. Change them in [ClubCatalog.kt](app/src/main/java/com/example/rotationtracker/ClubCatalog.kt).
 
 ## Find your way around the code
