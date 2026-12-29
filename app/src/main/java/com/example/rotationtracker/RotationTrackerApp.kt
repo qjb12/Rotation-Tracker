@@ -7,5 +7,6 @@ class RotationTrackerApp : Application() {
     override fun onCreate() {
         super.onCreate()
         ThemePrefs.apply(this)
+        SensorPlacement.load(this)
     }
 }

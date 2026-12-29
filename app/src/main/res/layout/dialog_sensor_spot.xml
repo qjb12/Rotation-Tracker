@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- How far the club sensor sits from the end of the grip, for the club path. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical"
+    android:paddingStart="24dp"
+    android:paddingEnd="24dp"
+    android:paddingTop="12dp">
+
+    <TextView
+        style="@style/Text.Body"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="Measure along the club from the end of the grip (the butt) down to the middle of the sensor, not to a clamp. Within half an inch is plenty."/>
+
+    <EditText
+        android:id="@+id/sensorSpotInput"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="12dp"
+        android:hint="Inches"
+        android:inputType="numberDecimal"
+        android:maxLength="5"
+        android:minHeight="48dp"/>
+
+    <TextView
+        style="@style/Text.Caption"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:text="Used for every swing, saved ones too. Strap the sensor in the same place each time, and change this if you move it."/>
+</LinearLayout>

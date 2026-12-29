@@ -188,7 +188,7 @@ class SwingTimelineView @JvmOverloads constructor(
     /** Hip turn, marked at takeaway, the top, peak hip speed and (if they got there) max open. */
     fun setSwing(a: SwingAnalysis?) = setTrace(a?.let { hipTrace(it) })
 
-    /** Club arc (+ going back, 0 at address), marked at takeaway, the top, peak shaft speed and impact. */
+    /** Club arc (+ going back, 0 at address), marked at takeaway, the top, the shaft's turnaround, peak shaft speed and impact. */
     fun setClubSwing(a: ClubSwingAnalysis?) = setTrace(a?.let { clubTrace(it) })
 
     /**
@@ -235,6 +235,7 @@ class SwingTimelineView @JvmOverloads constructor(
             if (p == null) emptyList() else listOfNotNull(
                 p.takeaway to "Takeaway",
                 p.top to "Top",
+                p.turnaround.takeIf { it != p.top }?.let { i -> i to "Club turns" },
                 p.peakSpeed?.let { i -> i to "Peak speed" },
                 p.impact?.let { i -> i to "Impact" }
             )

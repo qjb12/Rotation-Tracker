@@ -89,7 +89,7 @@ object SwingPair {
      * Positive leads mean the hips got there first, which is what a good downswing does.
      */
     data class Sequence(
-        /** How long before the club reached the top the hips were at theirs (and turning back). */
+        /** How long before the club turned around the hips were at their top (and turning back). */
         val transitionLeadMs: Long?,
         /** How long before the club's speed peaked the hips' speed peaked. */
         val speedPeakLeadMs: Long?,
@@ -106,7 +106,7 @@ object SwingPair {
         hipTop = hip.phases?.top,
         hipPeakSpeed = hip.phases?.peakSpeed,
         clubTimesMs = club.timesMs,
-        clubTop = club.phases?.top,
+        clubTop = club.phases?.turnaround,
         clubPeakSpeed = club.phases?.peakSpeed,
         clubImpact = club.phases?.impact,
         offsetMs = offsetMs
@@ -220,7 +220,7 @@ object SwingPair {
             clubArcDeg = club.arcDeg,
             clubFaceRollDeg = club.faceRotationDeg,
             clubTakeaway = clubPhases.takeaway,
-            clubTop = clubPhases.top,
+            clubTop = clubPhases.turnaround,
             addressShaftAngleDeg = club.summary.addressShaftAngleDeg,
             offsetMs = offsetMs,
             clubLeadingEdgeDeg = club.leadingEdgeDeg

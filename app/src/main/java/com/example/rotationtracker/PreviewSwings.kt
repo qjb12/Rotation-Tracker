@@ -3,6 +3,7 @@ package com.example.rotationtracker
 import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.acos
+import kotlin.math.ceil
 import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.math.sqrt
@@ -14,7 +15,8 @@ import kotlin.math.sqrt
  * parsing and analysis as real swings, so every screen shows what it would for a real one.
  *
  * Club: the shaft swings about a plane through its address line while the club rolls
- * about its own shaft, the plane tipping steeper going back and flatter coming down;
+ * about its own shaft, the plane tipping steeper going back and flatter coming down, while
+ * the hands swing round the shoulders and start down before the shaft does ([Style.lagMs]);
  * a strike's shock marks impact. Hips: the pelvis turns about its own long axis while
  * bent forward, starting just after the club and leading it down.
  */
@@ -45,6 +47,8 @@ object PreviewSwings {
         val hipFinishOpenDeg: Double = 55.0,
         val bendDeg: Double = 28.0,
         val bendLossDeg: Double = 3.0,
+        /** The hands start down this long before the shaft turns around. */
+        val lagMs: Double = 60.0,
         val seed: Int = 1
     )
 
@@ -55,12 +59,12 @@ object PreviewSwings {
         // Arms-only takeaway with the face fanned open, the hips late and short of a full
         // turn; arrives open.
         Style("7i", lieDeg = 62.5, forwardPressDeg = 3.0, openAtTopDeg = 125.0, openAtImpactDeg = 6.0,
-            hipDelayMs = 170.0, hipLeadMs = 10.0, hipTopDeg = 32.0, downPlaneShiftDeg = -2.0, seed = 2),
+            hipDelayMs = 170.0, hipLeadMs = 10.0, hipTopDeg = 32.0, downPlaneShiftDeg = -2.0, lagMs = 45.0, seed = 2),
         // Over the top: steeper coming down, face a touch shut.
         Style("7i", lieDeg = 62.5, forwardPressDeg = 5.0, openAtImpactDeg = -3.0, topPlaneShiftDeg = 1.0,
-            downPlaneShiftDeg = 7.0, hipLeadMs = 0.0, bendLossDeg = 6.0, seed = 3),
+            downPlaneShiftDeg = 7.0, hipLeadMs = 0.0, bendLossDeg = 6.0, lagMs = 25.0, seed = 3),
         Style("Dr", lieDeg = 58.0, topArcDeg = 285.0, backMs = 860.0, downMs = 380.0, openAtImpactDeg = 1.0,
-            topPlaneShiftDeg = 2.0, downPlaneShiftDeg = -6.0, hipTopDeg = 48.0, seed = 4),
+            topPlaneShiftDeg = 2.0, downPlaneShiftDeg = -6.0, hipTopDeg = 48.0, lagMs = 75.0, seed = 4),
         Style("Dr", lieDeg = 58.0, topArcDeg = 280.0, backMs = 900.0, downMs = 390.0, openAtImpactDeg = 4.0,
             downPlaneShiftDeg = -3.0, hipDelayMs = 60.0, seed = 5),
         Style("PW", lieDeg = 64.0, forwardPressDeg = 6.0, topArcDeg = 240.0, backMs = 760.0, downMs = 440.0,
@@ -71,6 +75,14 @@ object PreviewSwings {
     private const val FINISH_ARC_DEG = -200.0
     private const val TAIL_MS = 700.0
     private const val G = 9.81
+    /** Where the simulated sensor sits, down the shaft from the hands. */
+    const val BELOW_HANDS_M = 0.2f
+    /** The accelerometer's 16 g limit. */
+    private const val ACCEL_LIMIT = 156.9
+    /** Shoulders to hands, the arms' swing at a parallel top, and how far they lean out from hanging. */
+    private const val ARM_M = 0.62
+    private const val ARM_TOP_DEG = 115.0
+    private const val ARM_LEAN = 0.3
 
     fun generate(style: Style, captureId: String, startUs: Long): Swing {
         val club = ClubPlan(style)
@@ -90,17 +102,24 @@ object PreviewSwings {
                 edgeInSensor.toFloats()
             )
         )
-        val strike = club.impactMs.toInt()
+        clubSb.append(SensorPlacement.csvLine(BELOW_HANDS_M))
+        // The shock shows from the first sample after the ball is struck.
+        val strike = ceil(club.impactMs).toInt()
         val kicks = doubleArrayOf(900.0, -850.0, 650.0, -450.0, 250.0)
         for (ms in 0..endMs) {
             val t = ms.toDouble()
             val r = club.orientation(t, mount)
             val w = bodyRate({ club.orientation(it, mount) }, r, t)
-            val g = mulVec(transpose(r), doubleArrayOf(0.0, 0.0, G))
+            // Gravity plus the sensor's own acceleration, up to what the accelerometer can read.
+            val before = club.sensorAt(t - 0.5, mount)
+            val here = club.sensorAt(t, mount)
+            val after = club.sensorAt(t + 0.5, mount)
+            val moving = DoubleArray(3) { (after[it] - 2 * here[it] + before[it]) / (0.0005 * 0.0005) + if (it == 2) G else 0.0 }
+            val g = mulVec(transpose(r), moving)
             val kick = if (ms in strike until strike + kicks.size) kicks[ms - strike] else 0.0
             appendRow(
                 clubSb, ms,
-                g[0] + noise(random, 0.04), g[1] + noise(random, 0.04), g[2] + noise(random, 0.04),
+                limited(g[0] + noise(random, 0.04)), limited(g[1] + noise(random, 0.04)), limited(g[2] + noise(random, 0.04)),
                 w[0] + kick + noise(random, 0.4), w[1] + kick + noise(random, 0.4), w[2] + kick + noise(random, 0.4)
             )
         }
@@ -181,6 +200,44 @@ object PreviewSwings {
             else -> 0.0
         }
 
+        private val reach = (ClubCatalog.lengthMeters(s.club) - ClubTrack.GRIP_TO_HANDS_M).toDouble()
+        private val armTopDeg = ARM_TOP_DEG * s.topArcDeg / 270.0
+        /** The hands start down here, ahead of the shaft, and get back to where they began at impact. */
+        val handsTopMs = topMs - s.lagMs
+        private val armDownMs = (impactMs - handsTopMs) * PI / acos(1 - 2 * armTopDeg / (2 * armTopDeg))
+
+        /** How far round the arms have swung from address. */
+        private fun arm(t: Double) = when {
+            t < SETUP_MS -> 0.0
+            t < handsTopMs -> armTopDeg * ease((t - SETUP_MS) / (handsTopMs - SETUP_MS))
+            else -> armTopDeg - 2 * armTopDeg * ease((t - handsTopMs) / armDownMs)
+        }
+
+        /** Up the shaft, in the world. */
+        private fun shaftAt(t: Double, mount: DoubleArray) = mulVec(orientation(t, mount), mulVec(transpose(mount), Y))
+
+        /** The hands, from the ball: round a circle through where they were at address. */
+        fun handsAt(t: Double, mount: DoubleArray): DoubleArray {
+            val a = Math.toRadians(arm(t))
+            val s0 = shaftAt(0.0, mount)
+            val len = sqrt(ARM_LEAN * ARM_LEAN + 1)
+            val up = doubleArrayOf(0.0, ARM_LEAN / len, 1 / len)
+            return DoubleArray(3) { reach * s0[it] + ARM_M * (1 - cos(a)) * up[it] - if (it == 0) ARM_M * sin(a) else 0.0 }
+        }
+
+        fun sensorAt(t: Double, mount: DoubleArray): DoubleArray {
+            val h = handsAt(t, mount)
+            val sh = shaftAt(t, mount)
+            return DoubleArray(3) { h[it] - BELOW_HANDS_M * sh[it] }
+        }
+
+        /** The clubhead, from the ball. */
+        fun headAt(t: Double, mount: DoubleArray): DoubleArray {
+            val h = handsAt(t, mount)
+            val sh = shaftAt(t, mount)
+            return DoubleArray(3) { h[it] - reach * sh[it] }
+        }
+
         /** Sensor -> world (x to the target, z up, the golfer on +y). */
         fun orientation(t: Double, mount: DoubleArray, withPress: Boolean = true): DoubleArray {
             // Tipping the plane's normal about the target line tilts the plane by the same.
@@ -212,6 +269,16 @@ object PreviewSwings {
         }
     }
 
+    /** What a swing was built from, to check the analysis against: positions in meters from the ball (target, golfer, up). */
+    internal class Truth(style: Style) {
+        private val plan = ClubPlan(style)
+        val handsTopMs = plan.handsTopMs
+        val shaftTopMs = plan.topMs
+        val impactMs = plan.impactMs
+        fun handsAt(ms: Double) = plan.handsAt(ms, IDENTITY)
+        fun headAt(ms: Double) = plan.headAt(ms, IDENTITY)
+    }
+
     // --- Writing rows ---
 
     private fun appendRow(sb: StringBuilder, ms: Int, ax: Double, ay: Double, az: Double, gx: Double, gy: Double, gz: Double) {
@@ -226,6 +293,8 @@ object PreviewSwings {
 
     /** Raw hip-sensor axes from the axis-corrected body frame: swapXAndYAxes is its own inverse. */
     private fun rawFromBody(x: Double, y: Double, z: Double) = doubleArrayOf(y, x, -z)
+
+    private fun limited(a: Double) = a.coerceIn(-ACCEL_LIMIT, ACCEL_LIMIT)
 
     private fun noise(random: java.util.Random, sd: Double) = random.nextGaussian() * sd
 

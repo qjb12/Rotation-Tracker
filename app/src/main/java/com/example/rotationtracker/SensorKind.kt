@@ -88,24 +88,31 @@ object SensorPrefs {
     }
 
     /** The club sensor's last twirl, good for as long as it stays put on [club]. */
-    class ClubReadings(val club: String, val takenAtMs: Long, val shaft: FloatArray)
+    class ClubReadings(
+        val club: String,
+        val takenAtMs: Long,
+        val shaft: FloatArray,
+        /** About how far out it could be ([ClubTwirl.Result.withinDeg]); null for twirls from before that was worked out. */
+        val withinDeg: Float?
+    )
 
     private const val KEY_CLUB_READINGS = "club_readings"
 
     fun saveClubReadings(context: Context, readings: ClubReadings) {
         val numbers = readings.shaft.joinToString(",")
-        prefs(context).edit().putString(KEY_CLUB_READINGS, "${readings.club}|${readings.takenAtMs}|$numbers").apply()
+        val within = readings.withinDeg?.let { "|$it" }.orEmpty()
+        prefs(context).edit().putString(KEY_CLUB_READINGS, "${readings.club}|${readings.takenAtMs}|$numbers$within").apply()
     }
 
     fun lastClubReadings(context: Context): ClubReadings? {
         val parts = prefs(context).getString(KEY_CLUB_READINGS, null)?.split('|') ?: return null
-        if (parts.size != 3) return null
+        if (parts.size !in 3..4) return null
         val n = parts[2].split(',').mapNotNull { it.toFloatOrNull() }
         // Older saves have a second reading (the rock) after the shaft's three numbers.
         if (n.size < 3) return null
         val shaft = n.subList(0, 3).toFloatArray()
         ClubMount.fromSensorReading(shaft) ?: return null
-        return ClubReadings(parts[0], parts[1].toLongOrNull() ?: return null, shaft)
+        return ClubReadings(parts[0], parts[1].toLongOrNull() ?: return null, shaft, parts.getOrNull(3)?.toFloatOrNull())
     }
 
     /** The sensor has moved. */

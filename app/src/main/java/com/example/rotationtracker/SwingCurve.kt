@@ -61,11 +61,11 @@ class SwingCurve(val traces: Map<String, FloatArray>) {
             )
         }
 
-        /** The club sensor's traces, lined up on its top the same way. */
+        /** The club sensor's traces, lined up on the shaft's turnaround: every swing has one, tracked hands or not. */
         fun of(analysis: ClubSwingAnalysis): SwingCurve? {
             val phases = analysis.phases ?: return null
             val times = analysis.timesMs
-            val topMs = times[phases.top]
+            val topMs = times[phases.turnaround]
             return SwingCurve(
                 mapOf(
                     ARC to resample(times, analysis.arcDeg, topMs),

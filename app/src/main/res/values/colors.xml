@@ -43,6 +43,10 @@
     <!-- Charts (weekly bars, sparklines, progression). viz_series passes the dataviz
          lightness band + 3:1 contrast against this mode's surface. -->
     <color name="viz_series">#5A8C00</color>
+    <!-- Shaft speed along the downswing, slow to fast: one hue, steadily darker, and at
+         least 2:1 against surface_raised at the slow end. -->
+    <color name="viz_speed_low">#9DBD4E</color>
+    <color name="viz_speed_high">#3C6100</color>
     <!-- Both sensors on one chart: the club keeps viz_series, the hips and the face get
          these. The three pass the dataviz checks together (pairs=all) on this surface. -->
     <color name="viz_hips">#257DE0</color>

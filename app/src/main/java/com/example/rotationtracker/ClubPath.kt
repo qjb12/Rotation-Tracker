@@ -6,31 +6,40 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 
 /**
- * The clubhead's path through a swing as a down-the-line camera would see it: positions
- * in meters, [y] level from the ball toward the golfer and [z] up from the ground, the
- * ball at (0, 0). Mirrored to a right-hander's view like everything else (the frame
- * comes from the backswing, so a left-hander's swing reads the same way round).
+ * Where the clubhead and hands went through a swing: positions in meters from the ball, X
+ * along the target line (+ toward the target), Y level toward the golfer and Z up from the
+ * ground. A camera in front of the golfer sees X and Z ([ClubGaugesView]), one down the line
+ * Y and Z ([PlaneTraceView]). Mirrored to a right-hander's view like everything else (the
+ * frame comes from the backswing, so a left-hander's swing reads the same way round).
  *
- * The club sensor measures the shaft's direction every sample but not where the hands
- * are, so the hands here are modeled: they swing round a fixed circle (arms' length,
- * on a plane through the target line tilted back like the arms at address), as far
- * round as half the club's arc. The clubhead is the measured shaft hung off those
+ * Where the recording allows it the hands are measured, from the sensor's own movement
+ * ([ClubTrack]): the path then shows the club narrowing as the hands start down ahead of it.
+ *
+ * Otherwise ([measured] is false) only the shaft's direction is known, and the hands are
+ * modeled: they swing round a fixed circle (arms' length, on a plane through the target
+ * line tilted back like the arms at address), as far round as half the club's arc. The clubhead is the measured shaft hung off those
  * hands, so the path's shape -- inside or outside, the loop between backswing and
  * downswing -- comes from how the shaft actually swung. Through the downswing the hands
  * are eased to where the measured shaft at impact puts the clubhead back on the ball.
  */
 class ClubPath private constructor(
+    val headX: FloatArray,
     val headY: FloatArray,
     val headZ: FloatArray,
+    val handsX: FloatArray,
     val handsY: FloatArray,
     val handsZ: FloatArray,
     /** Where the path starts: the last still moment at address before the takeaway. */
     val start: Int,
+    /** Where the hands start down ([ClubSwingAnalysis.Phases.top]) and, a little later, the shaft turns around. */
     val top: Int,
+    val turnaround: Int,
     val impact: Int,
     /** The shaft at address, down the line (toward the golfer, up): the address plane's direction. */
     val addressY: Float,
-    val addressZ: Float
+    val addressZ: Float,
+    /** The hands were measured, not modeled. */
+    val measured: Boolean
 ) {
 
     companion object {
@@ -48,7 +57,7 @@ class ClubPath private constructor(
             val p = a.phases ?: return null
             val impact = p.impact ?: return null
             val n = a.timesMs.size
-            if (n == 0 || impact >= n || p.top >= impact) return null
+            if (n == 0 || impact >= n || p.turnaround >= impact) return null
 
             // Onto the face's target line when the face was measured (a forward press
             // swings the shaft's own upright plane round).
@@ -82,35 +91,77 @@ class ClubPath private constructor(
                 )
             }
 
+            a.track?.let { return measured(a, it, p, ::shaft, ::modelHands, cy, sy) }
+
             // Where the hands must be at impact for the measured shaft to put the clubhead on the ball.
             val sImpact = shaft(impact)
             val modelAtImpact = modelHands(impact)
             val fix = FloatArray(3) { length * sImpact[it] - modelAtImpact[it] }
-            val tTop = a.timesMs[p.top]
+            val tTop = a.timesMs[p.turnaround]
             val tImpact = a.timesMs[impact]
 
-            val headY = FloatArray(n)
-            val headZ = FloatArray(n)
-            val handsY = FloatArray(n)
-            val handsZ = FloatArray(n)
+            val head = Array(3) { FloatArray(n) }
+            val hands = Array(3) { FloatArray(n) }
             for (i in 0 until n) {
                 val h = modelHands(i)
                 val w = when {
-                    i <= p.top -> 0f
+                    i <= p.turnaround -> 0f
                     i >= impact -> 1f
                     else -> smoothstep((a.timesMs[i] - tTop).toFloat() / (tImpact - tTop).coerceAtLeast(1L))
                 }
-                val hy = h[1] + w * fix[1]
-                val hz = h[2] + w * fix[2]
                 val s = shaft(i)
-                handsY[i] = hy
-                handsZ[i] = hz
-                headY[i] = hy - length * s[1]
-                headZ[i] = hz - length * s[2]
+                for (k in 0..2) {
+                    hands[k][i] = h[k] + w * fix[k]
+                    head[k][i] = hands[k][i] - length * s[k]
+                }
             }
 
-            val start = (p.takeaway downTo 0).firstOrNull { abs(a.arcDeg[it]) < 1f } ?: p.takeaway
-            return ClubPath(headY, headZ, handsY, handsZ, start, p.top, impact, s0[1], s0[2])
+            return ClubPath(
+                head[0], head[1], head[2], hands[0], hands[1], hands[2],
+                pathStart(a, p), p.top, p.turnaround, impact, s0[1], s0[2], measured = false
+            )
+        }
+
+        private fun pathStart(a: ClubSwingAnalysis, p: ClubSwingAnalysis.Phases) =
+            (p.takeaway downTo 0).firstOrNull { abs(a.arcDeg[it]) < 1f } ?: p.takeaway
+
+        /** The path from the tracked hands; past impact, where tracking ends, they carry on as modeled. */
+        private fun measured(
+            a: ClubSwingAnalysis, track: ClubTrack, p: ClubSwingAnalysis.Phases,
+            shaft: (Int) -> FloatArray, modelHands: (Int) -> FloatArray, cy: Float, sy: Float
+        ): ClubPath {
+            val n = a.timesMs.size
+            fun turned(target: Float, golfer: Float, up: Float) = floatArrayOf(cy * target + sy * golfer, -sy * target + cy * golfer, up)
+            fun tracked(i: Int) = turned(track.handsTarget[i], track.handsGolfer[i], track.handsUp[i])
+            fun trackedShaft(i: Int) = turned(track.shaftTarget[i], track.shaftGolfer[i], track.shaftUp[i])
+            val last = tracked(track.impact)
+            val shaftLast = trackedShaft(track.impact)
+            // The two readings of the shaft part by a degree or so by impact; carried on, so the club doesn't jump.
+            val shaftThen = shaft(track.impact)
+            val modelLast = modelHands(track.impact)
+            val head = Array(3) { FloatArray(n) }
+            val hands = Array(3) { FloatArray(n) }
+            for (i in 0 until n) {
+                val h = when {
+                    i <= track.start -> tracked(track.start)
+                    i <= track.impact -> tracked(i)
+                    else -> modelHands(i).let { m -> FloatArray(3) { last[it] + m[it] - modelLast[it] } }
+                }
+                val s = when {
+                    i < track.start -> shaft(i)
+                    i <= track.impact -> trackedShaft(i)
+                    else -> shaft(i).let { now -> FloatArray(3) { now[it] + shaftLast[it] - shaftThen[it] } }
+                }
+                for (k in 0..2) {
+                    hands[k][i] = h[k]
+                    head[k][i] = h[k] - track.reachM * s[k]
+                }
+            }
+            val s0 = trackedShaft(track.start)
+            return ClubPath(
+                head[0], head[1], head[2], hands[0], hands[1], hands[2],
+                maxOf(pathStart(a, p), track.start), p.top, p.turnaround, track.impact, s0[1], s0[2], measured = true
+            )
         }
 
         private fun smoothstep(t: Float): Float {

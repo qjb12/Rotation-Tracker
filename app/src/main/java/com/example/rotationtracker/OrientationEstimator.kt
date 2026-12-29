@@ -18,6 +18,9 @@ import kotlin.math.sqrt
  * per-sample), so an ordinary slide/bump/swing doesn't get leveled out mid-motion.
  * There's no magnetometer, so yaw is uncorrected and free-drifts -- acceptable for
  * the ~1-2s clips this is built for.
+ *
+ * That suits the hips. A club in motion can read close to 1g while pointing nowhere near
+ * down, so it's turned by its gyro alone: [fromGyro].
  */
 object OrientationEstimator {
 
@@ -55,6 +58,29 @@ object OrientationEstimator {
         val result = ArrayList<FloatArray>(samples.size)
         for (m in raw) {
             result.add(orthonormalize(multiply(r0inv, m)))
+        }
+        return result
+    }
+
+    /**
+     * The same, turned by the gyro alone, each step at the average of the rates either end of
+     * it; the first sample is the origin. For the club: at the top and in the downswing its
+     * accelerometer passes through 1g without pointing at the ground, and leaning on it there
+     * put the shaft up to 6 degrees out in simulated swings, against 0.2 this way. The sensor
+     * takes the gyro's own zero error out before each swing, so there's little drift to correct.
+     */
+    fun fromGyro(samples: List<ImuSample>): List<FloatArray> {
+        if (samples.isEmpty()) return emptyList()
+        val result = ArrayList<FloatArray>(samples.size)
+        var r = identity()
+        result.add(r)
+        for (i in 1 until samples.size) {
+            val a = samples[i - 1]
+            val b = samples[i]
+            val dtSec = (b.tMs - a.tMs).coerceIn(0, 100) / 1000f
+            val between = b.copy(gx = (a.gx + b.gx) / 2f, gy = (a.gy + b.gy) / 2f, gz = (a.gz + b.gz) / 2f)
+            r = integrateGyro(r, between, dtSec)
+            result.add(r)
         }
         return result
     }

@@ -12,10 +12,10 @@ import kotlin.math.sqrt
 /**
  * How the club sensor sits on the club, from one quick move each time it's strapped on:
  *
- *  Twirl: the golfer rolls the grip back and forth in their fingers so the club spins on its
- *  own shaft. The line the gyro turns about is then the shaft's axis in the sensor's own
- *  frame ([readTwirl]): every plane and shaft number is measured about it, whatever way the
- *  sensor is strapped on, and none of them needs to know how it's turned about the shaft.
+ *  Twirl: the golfer rolls the club back and forth on its own shaft. The line the gyro
+ *  turns about is then the shaft's axis in the sensor's own frame ([ClubTwirl]): every plane
+ *  and shaft number is measured about it, whatever way the sensor is strapped on, and none
+ *  of them needs to know how it's turned about the shaft.
  *
  * Only the face needs that. A second move used to find it: the club soled while the golfer
  * rocked their hands toward the target and back, turning it about the toe's line
@@ -46,7 +46,7 @@ class ClubMount private constructor(
 ) {
     val faceCalibrated: Boolean get() = toeAxis != null
 
-    /** What's wrong with a twirl or rock, if anything. */
+    /** What's wrong with a rock, if anything. */
     enum class MotionProblem {
         /** Turning about every which way. */
         NO_CLEAR_AXIS,
@@ -149,7 +149,7 @@ class ClubMount private constructor(
         return ClubMount(shaftAxis, offAxisDeg, floatArrayOf(toe[0] / toeLen, toe[1] / toeLen, toe[2] / toeLen))
     }
 
-    /** What a twirl or rock has shown so far. */
+    /** What a rock has shown so far. */
     class Spin(
         private val line: FloatArray?,
         /** How long the club was turning fast enough to count. */
@@ -171,6 +171,18 @@ class ClubMount private constructor(
      */
     class Turning(val spinMs: Long, private val sum: DoubleArray, val meanAccel: FloatArray?) {
         val total: Double get() = sum[0] + sum[4] + sum[8]
+
+        /** The two stretches as one. */
+        operator fun plus(other: Turning): Turning {
+            val spin = spinMs + other.spinMs
+            val share = if (spin > 0) spinMs.toFloat() / spin else 0.5f
+            val accel = if (meanAccel != null && other.meanAccel != null) {
+                FloatArray(3) { share * meanAccel[it] + (1 - share) * other.meanAccel[it] }
+            } else {
+                meanAccel ?: other.meanAccel
+            }
+            return Turning(spin, DoubleArray(9) { sum[it] + other.sum[it] }, accel)
+        }
 
         /** a^T (sum) b: with a == b, how much of the turning was about that line. */
         fun along(a: FloatArray, b: FloatArray): Double {
@@ -238,16 +250,6 @@ class ClubMount private constructor(
         /** Old toe-up readings: the shaft within this of level. */
         const val TOE_UP_MAX_SHAFT_TILT_DEG = 20f
 
-        /** Gyro readings slower than this aren't counted as twirling. */
-        const val TWIRL_MIN_DPS = 90f
-        /** Spinning time a twirl needs: a few back-and-forth rolls. */
-        const val TWIRL_MIN_SPIN_MS = 800L
-        /**
-         * Share of the spin that has to be about one line. Rolling the grip turns the club
-         * on its shaft almost purely; waggling the clubhead around mixes in other axes.
-         */
-        const val TWIRL_MIN_PURITY = 0.85f
-
         /** Rocking is gentler: hands moving a few inches either way, once a second or so, peak at 20-100 deg/s. */
         const val ROCK_MIN_DPS = 12f
         const val ROCK_MIN_SPIN_MS = 1200L
@@ -284,13 +286,6 @@ class ClubMount private constructor(
             if (len !in GRAVITY_MIN_MS2..GRAVITY_MAX_MS2) return null
             val axis = floatArrayOf(raw[0] / len, raw[1] / len, raw[2] / len)
             return ClubMount(axis, offAxisDeg(axis))
-        }
-
-        /** The shaft's line from a twirl: the axis the gyro turned about while the club spun. */
-        fun readTwirl(turning: Turning): Spin {
-            val (axis, share) = turning.principal() ?: return Spin(null, turning.spinMs, TWIRL_MIN_SPIN_MS, null)
-            val problem = MotionProblem.NO_CLEAR_AXIS.takeIf { turning.spinMs >= JUDGE_FROM_MS && share < TWIRL_MIN_PURITY }
-            return Spin(axis, turning.spinMs, TWIRL_MIN_SPIN_MS, problem)
         }
 
         /** A twirl's axis as an upright-style reading: 1 g along the shaft. */

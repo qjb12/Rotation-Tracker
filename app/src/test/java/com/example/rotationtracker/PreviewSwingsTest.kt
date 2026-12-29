@@ -19,8 +19,7 @@ class PreviewSwingsTest {
         val hip = SwingAnalysis.analyze(hipSamples, OrientationEstimator.estimate(hipSamples), BodyMount.fromCsv(swing.hipCsv))
         val clubSamples = ImuCsvParser.parse(swing.clubCsv)
         val club = ClubSwingAnalysis.analyze(
-            clubSamples, OrientationEstimator.estimate(clubSamples), ClubMount.fromCsv(swing.clubCsv),
-            ClubCatalog.lengthMeters(style.club)
+            clubSamples, ClubMount.fromCsv(swing.clubCsv), ClubCatalog.lengthMeters(style.club), SensorPlacement.forCsv(swing.clubCsv)
         )
         val alignment = SwingPair.align(SyncStamp.fromCsv(swing.hipCsv), SyncStamp.fromCsv(swing.clubCsv))!!
         assertEquals(swing.hipSamples, hipSamples.size)

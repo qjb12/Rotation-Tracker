@@ -42,8 +42,9 @@ import kotlin.math.sqrt
  *    golfer, - = past toe-up. Read at shaft level in the takeaway (when it looks along
  *    the line), it says square, toe-up or rolled open.
  *
- * The accelerometer tops out at 16 g, which a shaft passes early in the downswing, so
- * nothing here relies on it once the club is moving. Impact is found from the shock of
+ * The accelerometer tops out at 16 g, which a shaft passes partway through the downswing, so
+ * no angle here relies on it once the club is moving; only the club path does ([ClubTrack]),
+ * which allows for it. Impact is found from the shock of
  * the strike in the gyro; a practice swing with no ball has none, and impact is then
  * taken where the shaft passes its address angle.
  */
@@ -86,13 +87,22 @@ class ClubSwingAnalysis private constructor(
     val aimYawDeg: Float,
     val phases: Phases?,
     val summary: Summary,
-    val quality: Quality
+    val quality: Quality,
+    /** Where the hands and club went, address to impact; null when the recording can't support it. */
+    val track: ClubTrack? = null
 ) {
 
     /** Sample indices of the swing's key moments. */
     data class Phases(
         val takeaway: Int,
+        /**
+         * The top: where the swing changes direction, the hands starting down ([ClubTrack.handsTurn]).
+         * The club lags them, so it's still going back. Where the hands couldn't be tracked,
+         * the same as [turnaround].
+         */
         val top: Int,
+        /** Where the shaft itself stops going back: its deepest point. Swing times and planes split here. */
+        val turnaround: Int,
         /** Fastest the shaft swings on the way down; null if the downswing wasn't captured. */
         val peakSpeed: Int?,
         /** Ball strike, or where the shaft passed its address angle; null if it never came back down. */
@@ -116,10 +126,10 @@ class ClubSwingAnalysis private constructor(
 
     /** Headline numbers. Anything that can't be measured for this swing is null. */
     data class Summary(
-        /** How far round the club went: the arc at the top. */
+        /** How far round the club went: the arc at its deepest, where the shaft turns around. */
         val backswingArcDeg: Float?,
         val backswingMs: Long?,
-        /** Top to impact. */
+        /** The shaft's turnaround to impact. */
         val downswingMs: Long?,
         val tempoRatio: Float?,
         val peakShaftSpeedDps: Float?,
@@ -150,8 +160,15 @@ class ClubSwingAnalysis private constructor(
         /** Tilt of the plane the shaft swings in, from the ground. */
         val backswingPlaneDeg: Float?,
         val downswingPlaneDeg: Float?,
-        /** Clubhead against the hands at the top: + = short of parallel, - = past it. Null if it never got past vertical. */
-        val shaftAtTopDeg: Float?
+        /**
+         * Clubhead against the hands at the top ([Phases.top]): + = short of parallel, - = past
+         * it. Null if it hadn't got past vertical by then.
+         */
+        val shaftAtTopDeg: Float?,
+        /** The top is where the hands started down, not (for want of that) the shaft's deepest point. */
+        val topFromHands: Boolean = false,
+        /** How long the shaft kept going back after the hands started down; - = the shaft turned first. */
+        val transitionLagMs: Long? = null
     ) : SwingSummary {
         /** A swing was found and the club came back down through the ball. */
         override val counts: Boolean get() = downswingMs != null
@@ -218,17 +235,18 @@ class ClubSwingAnalysis private constructor(
         private const val MPS_TO_MPH = 2.23694f
 
         /**
-         * [samples] in raw sensor axes (no swapXAndYAxes) and [matrices] from
-         * OrientationEstimator on those same samples. [mount] is the session's upright
-         * reading, if one was taken; [clubLengthM] scales the club speed estimate.
+         * [samples] in raw sensor axes (no swapXAndYAxes). [mount] is the session's upright
+         * reading, if one was taken; [clubLengthM] scales the club speed estimate, and with
+         * [belowHandsM] (the sensor's distance down the shaft from the hands) places the club path.
          */
         fun analyze(
             samples: List<ImuSample>,
-            matrices: List<FloatArray>,
             mount: ClubMount? = null,
-            clubLengthM: Float = ClubCatalog.DEFAULT_LENGTH_M
+            clubLengthM: Float = ClubCatalog.DEFAULT_LENGTH_M,
+            belowHandsM: Float = SensorPlacement.DEFAULT_M
         ): ClubSwingAnalysis {
-            require(samples.size == matrices.size) { "samples and matrices must line up" }
+            // Every angle and the tracked path come from this one orientation, so they agree.
+            val matrices = OrientationEstimator.fromGyro(samples)
             val n = samples.size
             val times = LongArray(n) { samples[it].tMs }
             val gyroSaturatedAt = SwingAnalysis.detectGyroSaturation(samples)
@@ -358,14 +376,15 @@ class ClubSwingAnalysis private constructor(
             val upward = FloatArray(n) { dot(shaftNow[it], u) }
 
             // --- Phases ---
-            val top = arc.indices.maxBy { arc[it] }
-            val swingDetected = arc[top] >= MIN_SWING_ARC_DEG
+            val turnaround = arc.indices.maxBy { arc[it] }
+            val swingDetected = arc[turnaround] >= MIN_SWING_ARC_DEG
             var phases: Phases? = null
+            var track: ClubTrack? = null
             var impactSource: ImpactSource? = null
             if (swingDetected) {
-                val takeaway = findTakeaway(arc, top)
-                val shaftReturn = (top + 1 until n).firstOrNull { arc[it] <= 0f }
-                val strike = findStrike(samples, arc, top, shaftReturn)
+                val takeaway = findTakeaway(arc, turnaround)
+                val shaftReturn = (turnaround + 1 until n).firstOrNull { arc[it] <= 0f }
+                val strike = findStrike(samples, arc, turnaround, shaftReturn)
                 val impact = strike?.let { it - 1 } ?: shaftReturn
                 impactSource = when {
                     strike != null -> ImpactSource.STRIKE
@@ -373,8 +392,13 @@ class ClubSwingAnalysis private constructor(
                     else -> null
                 }
                 val speedEnd = impact ?: (n - 1)
-                val peakSpeed = (top..speedEnd).maxByOrNull { shaftSpeed[it] }?.takeIf { it > top }
-                phases = Phases(takeaway, top, peakSpeed, impact)
+                val peakSpeed = (turnaround..speedEnd).maxByOrNull { shaftSpeed[it] }?.takeIf { it > turnaround }
+                if (impact != null && gyroSaturatedAt == null) {
+                    track = ClubTrack.of(
+                        samples, matrices, s, target, golfer, u, takeaway, turnaround, impact, clubLengthM, belowHandsM
+                    )
+                }
+                phases = Phases(takeaway, track?.handsTurn ?: turnaround, turnaround, peakSpeed, impact)
             }
 
             // Face rotation: how far the club has rolled about its shaft since address,
@@ -386,7 +410,7 @@ class ClubSwingAnalysis private constructor(
             // near address at impact it reads the face's real turn, as the face angle does.
             val swingAxis = phases?.let { p ->
                 var sum = floatArrayOf(0f, 0f, 0f)
-                for (i in p.takeaway + 1..p.top) {
+                for (i in p.takeaway + 1..p.turnaround) {
                     val w = gyro(samples[i])
                     val dt = (times[i] - times[i - 1]).coerceIn(0L, 100L) / 1000f
                     sum = add(sum, scale(multiplyVec(matrices[i], sub(w, scale(s, dot(w, s)))), dt))
@@ -424,7 +448,7 @@ class ClubSwingAnalysis private constructor(
                 val dt = (times[i] - times[i - 1]).coerceIn(0L, 100L) / 1000f
                 shaftLift[i] = shaftLift[i - 1] + dot(swingRate, golfer) * dt
             }
-            phases?.let { p -> if (shaftLift[p.top] < shaftLift[p.takeaway]) for (i in 0 until n) shaftLift[i] = -shaftLift[i] }
+            phases?.let { p -> if (shaftLift[p.turnaround] < shaftLift[p.takeaway]) for (i in 0 until n) shaftLift[i] = -shaftLift[i] }
 
             // --- Summary ---
             val addressShaftAngle = deg(asin(dot(s, u).coerceIn(-1f, 1f)))
@@ -438,14 +462,14 @@ class ClubSwingAnalysis private constructor(
             } else {
                 val p = phases
                 val impact = p.impact
-                val backswing = (times[p.top] - times[p.takeaway]).takeIf { it > 0 }
-                val downswing = impact?.let { times[it] - times[p.top] }?.takeIf { it > 0 }
+                val backswing = (times[p.turnaround] - times[p.takeaway]).takeIf { it > 0 }
+                val downswing = impact?.let { times[it] - times[p.turnaround] }?.takeIf { it > 0 }
                 val speedAtImpact = impact?.let { shaftSpeed[it] }
 
                 var closureRate: Float? = null
                 if (impact != null) {
                     var fastest = 0f
-                    for (i in p.top + 1..impact) fastest = max(fastest, -openRate[i])
+                    for (i in p.turnaround + 1..impact) fastest = max(fastest, -openRate[i])
                     closureRate = fastest
                 }
 
@@ -465,7 +489,7 @@ class ClubSwingAnalysis private constructor(
                 }
 
                 Summary(
-                    backswingArcDeg = arc[p.top],
+                    backswingArcDeg = arc[p.turnaround],
                     backswingMs = backswing,
                     downswingMs = downswing,
                     tempoRatio = if (backswing != null && downswing != null) backswing / downswing.toFloat() else null,
@@ -477,20 +501,22 @@ class ClubSwingAnalysis private constructor(
                     },
                     faceAtImpactDeg = impact?.let { faceAngle[it] }?.takeIf { !it.isNaN() },
                     addressShaftLeanDeg = addressLean,
-                    faceRotationAtTopDeg = faceRotation[p.top],
-                    faceClosureDeg = impact?.let { faceRotation[p.top] - faceRotation[it] },
+                    faceRotationAtTopDeg = faceRotation[p.turnaround],
+                    faceClosureDeg = impact?.let { faceRotation[p.turnaround] - faceRotation[it] },
                     peakClosureRateDps = closureRate,
                     shaftLeanAtImpactDeg = impact?.let { arc[it] },
                     shaftAngleChangeAtImpactDeg = impact?.let { deg(atan2(upward[it], towardGolfer[it])) - addressShaftAngle },
                     addressShaftAngleDeg = addressShaftAngle,
-                    backswingPlaneDeg = plane(p.takeaway, p.top),
-                    downswingPlaneDeg = impact?.let { plane(p.top, it) },
+                    backswingPlaneDeg = plane(p.takeaway, p.turnaround),
+                    downswingPlaneDeg = impact?.let { plane(p.turnaround, it) },
                     shaftAtTopDeg = if (arc[p.top] >= 180f) {
                         // Clubhead (down the shaft) against the hands: above them = short of parallel.
                         deg(asin((-upward[p.top]).coerceIn(-1f, 1f)))
                     } else {
                         null
-                    }
+                    },
+                    topFromHands = track?.handsTurn != null,
+                    transitionLagMs = track?.handsTurn?.let { times[p.turnaround] - times[it] }
                 )
             }
 
@@ -498,7 +524,7 @@ class ClubSwingAnalysis private constructor(
                 times, arc, faceRotation, faceAngle, shaftSpeed, alongTarget, towardGolfer, upward,
                 leadingEdge, planeTilts(samples, matrices, s, u, shaftSpeed), shaftLift, clubLengthM,
                 deg(atan2(dot(faceTarget, golfer), dot(faceTarget, target))), phases, summary,
-                quality(impactSource, swingDetected)
+                quality(impactSource, swingDetected), track
             )
         }
 

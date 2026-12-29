@@ -42,6 +42,7 @@ import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
+import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.doOnLayout
 import androidx.recyclerview.widget.LinearLayoutManager
@@ -74,17 +75,26 @@ class MainActivity : AppCompatActivity() {
         private const val MAX_MOTION_NETWORK_FAILURES = 3
         /** After a twirl comes back, how long a bump in the club unit's swing count is put down to it. */
         private const val MOTION_SWING_IGNORE_MS = 2000L
-        /** Twirl: how often the club is asked how it's turning, and over how long a stretch. */
+        /** Twirl: how often the club is asked how it's turning, and the longest stretch it can look back over. */
         private const val MOTION_POLL_MS = 120L
         private const val MOTION_WINDOW_MS = 3000L
         /** Time to get from one move to the next before it's watched. */
         private const val MOTION_SETTLE_MS = 800L
+        /** Time to turn the club half over and take hold of it again. */
+        private const val TWIRL_TURN_OVER_MS = 1500L
         /** What to do differently is only said once it has been true this long. */
         private const val MOTION_HINT_AFTER_MS = 1000L
-        /** Not finished after this long: say to move more. */
-        private const val MOTION_SLOW_AFTER_MS = 5000L
+        /** One side of the twirl not finished after this long: say to move more. */
+        private const val MOTION_SLOW_AFTER_MS = 6000L
         /** A shaft this far past parallel at the top is an overswing (red); short of it, outside the club's target, amber. */
         private const val TOP_PAST_PARALLEL_ALERT_DEG = 5f
+        /** What a folded-away explanation is headed, unless it has news about this swing. */
+        private const val HOW_TO_READ = "How to read this"
+        private const val HANDS_MODELED = "Your hands are modeled in this swing"
+        /** A shaft fastest this long before impact was already slowing by the ball. */
+        private const val RELEASE_EARLY_MS = 15L
+        /** The replay's extra club moment, beside the four both sensors have (see momentIndex). */
+        private const val MOMENT_CLUB_TURNS = 4
         /** Holding the unlock button this long lifts the pocket lock; pocket taps are far shorter. */
         private const val UNLOCK_HOLD_MS = 1200L
         /** Both sensors: how often the club unit (which follows the hips) is checked on. */
@@ -147,6 +157,15 @@ class MainActivity : AppCompatActivity() {
     private lateinit var summaryDelta: TextView
     private lateinit var summaryWarnings: LinearLayout
     private lateinit var summaryDataLine: TextView
+    private lateinit var summaryConsistency: View
+    private lateinit var consistencyTitle: TextView
+    private lateinit var consistencyHeadline: TextView
+    private lateinit var consistencyNote: TextView
+    private lateinit var consistencyChart: ConsistencyView
+    private lateinit var consistencyInfo: View
+    private lateinit var summaryClubDetails: View
+    private lateinit var clubDetailsToggle: TextView
+    private lateinit var clubDetailsRows: LinearLayout
     private lateinit var insightSpeed: View
     private lateinit var insightTempo: View
     private lateinit var insightSetup: View
@@ -211,8 +230,13 @@ class MainActivity : AppCompatActivity() {
     private lateinit var clubGauges: ClubGaugesView
     private lateinit var replayLegend: TextView
     private lateinit var swingTimeline: SwingTimelineView
+    private lateinit var clubMomentsSection: View
+    private lateinit var clubMomentRows: LinearLayout
+    private lateinit var faceOnInfo: View
     private lateinit var planeSection: View
     private lateinit var planeTrace: PlaneTraceView
+    private lateinit var planeInfo: View
+    private lateinit var sensorSpotButton: TextView
     private lateinit var liftSection: View
     private lateinit var liftChart: LiftTurnChartView
     private lateinit var playPauseButton: ImageButton
@@ -221,6 +245,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var speedButtons: List<Button>
     private lateinit var momentTakeaway: Button
     private lateinit var momentTop: Button
+    private lateinit var momentClubTurns: Button
     private lateinit var momentPeakSpeed: Button
     private lateinit var momentMaxOpen: Button
 
@@ -306,8 +331,8 @@ class MainActivity : AppCompatActivity() {
     // On connect the golfer stands up straight and still for a moment. Gravity then
     // runs along the pelvis' long axis, so the sensor's reading shows how the clip leans
     // on the belt (see BodyMount); it's saved into every swing recorded this session.
-    // The club sensor's version is one quick move (see ClubMount): a twirl of the grip,
-    // whose spin axis is the shaft's line through the sensor.
+    // The club sensor's version is one quick move (see ClubTwirl): the club rolled on its
+    // shaft, whose spin axis is the shaft's line through the sensor.
     /**
      * Raw sensor axes, m/s^2; null until taken (or if skipped). Read on the Wi-Fi thread.
      * The [activeKind]'s reading; with both sensors, the hip's ([clubStandingReading] is the club's).
@@ -336,7 +361,16 @@ class MainActivity : AppCompatActivity() {
     private var clubStandingLeanDeg = 0f
     /** The club's part of the stand check, after the hip's (if any): the twirl. */
     private var twirling = false
-    private var twirlStartedAtMs = 0L
+    /** What the twirl under way has shown so far, side by side. */
+    private var clubTwirl = ClubTwirl()
+    /** Watching this side of the club starts here, once there has been time to get to it. */
+    private var twirlSideFromMs = 0L
+    /** The stretch being watched, not yet handed to [clubTwirl], starts here. */
+    private var twirlBlockFromMs = 0L
+    /** What was wrong with the latest stretch, until one goes by without it. */
+    private var twirlProblem: ClubTwirl.Problem? = null
+    /** About how far out the club's shaft reading could be; null for one from before that was worked out. */
+    private var clubShaftWithinDeg: Float? = null
     /** A twirl's recording is on its way back from the club unit; polls of it wait meanwhile. */
     private var motionInFlight = false
     /** Bumped per recording, so one that returns after a skip or redo is ignored. */
@@ -407,6 +441,10 @@ class MainActivity : AppCompatActivity() {
         val turnAverage: Float? = null,
         /** This club's *other* club-sensor swings' tempo, averaged; null if there are none. */
         val tempoAverage: Float? = null,
+        /** ... and their peak shaft speed, averaged. */
+        val shaftSpeedAverage: Float? = null,
+        /** How repeatable this swing and the ones before it with this club were; null with too few. */
+        val consistency: ClubConsistency? = null,
         /** Both sensors: how the two recordings line up, and the sequence that gives. */
         val alignment: SwingPair.Alignment? = null,
         val sequence: SwingPair.Sequence? = null,
@@ -572,7 +610,7 @@ class MainActivity : AppCompatActivity() {
         replayLegend.text = when {
             pair -> "Hips above, club below, on the sensors' shared clock · ● lead hip ○ trail hip · " +
                 "mirrored to a right-hander's view"
-            club -> "Mirrored to a right-hander's view · angles start from where the shaft sat at address"
+            club -> "Mirrored to a right-hander's view"
             else -> "● lead hip   ○ trail hip   ·   bend and hip height are measured against gravity; turn is from address"
         }
         momentMaxOpen.text = if (club) "Impact" else "Max open"
@@ -667,6 +705,28 @@ class MainActivity : AppCompatActivity() {
         summaryDelta = findViewById(R.id.summaryDelta)
         summaryWarnings = findViewById(R.id.summaryWarnings)
         summaryDataLine = findViewById(R.id.summaryDataLine)
+        summaryConsistency = findViewById(R.id.summaryConsistency)
+        consistencyTitle = findViewById(R.id.consistencyTitle)
+        consistencyHeadline = findViewById(R.id.consistencyHeadline)
+        consistencyNote = findViewById(R.id.consistencyNote)
+        consistencyChart = findViewById(R.id.consistencyChart)
+        consistencyInfo = findViewById(R.id.consistencyInfo)
+        setupDropdown(
+            consistencyInfo, HOW_TO_READ,
+            "Each dot is one swing, and the line down the middle is your average. The tighter the dots, the more " +
+                "repeatable you are. The shaded band is about how far a number can move because of the sensor alone, so " +
+                "treat swings inside it as the same. Every row has the same scale against that band, so you can compare " +
+                "them. The ± is how far a typical swing is from your average. Tap a dot to find that swing in every row. " +
+                "Moving the sensor between swings spreads the dots out."
+        )
+        summaryClubDetails = findViewById(R.id.summaryClubDetails)
+        clubDetailsToggle = findViewById(R.id.clubDetailsToggle)
+        clubDetailsRows = findViewById(R.id.clubDetailsRows)
+        clubDetailsToggle.setOnClickListener {
+            val open = clubDetailsRows.visibility != View.VISIBLE
+            clubDetailsRows.visibility = if (open) View.VISIBLE else View.GONE
+            clubDetailsToggle.text = if (open) "Hide details" else "Show details"
+        }
         insightSpeed = findViewById(R.id.insightSpeed)
         insightTempo = findViewById(R.id.insightTempo)
         insightSetup = findViewById(R.id.insightSetup)
@@ -724,15 +784,31 @@ class MainActivity : AppCompatActivity() {
         clubGauges = findViewById(R.id.clubGauges)
         replayLegend = findViewById(R.id.replayLegend)
         swingTimeline = findViewById(R.id.swingTimeline)
+        clubMomentsSection = findViewById(R.id.clubMomentsSection)
+        clubMomentRows = findViewById(R.id.clubMomentRows)
+        faceOnInfo = findViewById(R.id.faceOnInfo)
+        setupDropdown(faceOnInfo)
         planeSection = findViewById(R.id.planeSection)
         planeTrace = findViewById(R.id.planeTrace)
+        planeInfo = findViewById(R.id.planeInfo)
+        setupDropdown(planeInfo)
+        sensorSpotButton = findViewById(R.id.sensorSpotButton)
+        sensorSpotButton.setOnClickListener { showSensorSpotDialog() }
         liftSection = findViewById(R.id.liftSection)
         liftChart = findViewById(R.id.liftChart)
+        setupDropdown(
+            findViewById(R.id.liftInfo), HOW_TO_READ,
+            "Shaft lift is the up-and-down part of the shaft's swing, measured by the club sensor, leaving out its turn " +
+                "round your body. The steeper the line, the more the club is going up for each degree your hips turn: an " +
+                "arms-only takeaway shoots straight up first. Dashed rays are fixed ratios to read the slope against; " +
+                "dots are every 50 ms."
+        )
         playPauseButton = findViewById(R.id.playPauseButton)
         stepBackButton = findViewById(R.id.stepBackButton)
         stepForwardButton = findViewById(R.id.stepForwardButton)
         momentTakeaway = findViewById(R.id.momentTakeaway)
         momentTop = findViewById(R.id.momentTop)
+        momentClubTurns = findViewById(R.id.momentClubTurns)
         momentPeakSpeed = findViewById(R.id.momentPeakSpeed)
         momentMaxOpen = findViewById(R.id.momentMaxOpen)
         speedButtons = listOf(
@@ -1302,6 +1378,7 @@ class MainActivity : AppCompatActivity() {
         currentClubAnalysis = null
         pairOffsetMs = null
         latestSwing = null
+        shownEntry = null
         showSwing(null, null)
         swingStatusText.text = "No swing recorded"
         seekTo(0)
@@ -1381,12 +1458,16 @@ class MainActivity : AppCompatActivity() {
 
     // --- History ---
 
+    /** The saved swing in the replay, if it's from (or in) history. */
+    private var shownEntry: SwingHistoryEntry? = null
+
     // Clubs the user has explicitly collapsed in the history list -- absence here
     // means expanded, so every club's group starts open by default.
     private val collapsedClubs = mutableSetOf<String>()
 
     /** Puts a saved swing in the replay and the latest-swing card -- as a pair, if both sensors recorded it. */
     private fun openHistoryEntry(entry: SwingHistoryEntry) {
+        shownEntry = entry
         val raw = entry.file.readText()
         // Recorded by both sensors: the other one's file has the same time. Open the pair.
         val otherKind = if (entry.kind == SensorKind.CLUB) SensorKind.HIP else SensorKind.CLUB
@@ -1958,11 +2039,12 @@ class MainActivity : AppCompatActivity() {
     }
 
     /**
-     * The club's twirl: the golfer spins the club on its shaft, and the line its gyro turned
-     * about is the shaft's (see ClubMount). The club is asked how it has been turning several
-     * times a second, filling the ring as enough builds up ([watchTwirl]); older firmware
-     * records a few seconds at a time ([recordTwirl]). Runs until it gets a clean one, or the
-     * golfer taps to skip. [done] is what was finished just before it.
+     * The club's twirl: the golfer rolls the club on its shaft, one side up and then the
+     * other, and the line its gyro turned about is the shaft's (see [ClubTwirl]). The club is
+     * asked how it has been turning several times a second, filling the ring as enough builds
+     * up ([watchTwirl]); older firmware records a few seconds at a time ([recordTwirl]). Runs
+     * until both sides are done, or the golfer taps to skip. [done] is what was finished just
+     * before it.
      */
     private fun startTwirl(done: String?) {
         val base = (if (bothSensors) clubBaseUrl else pendingBaseUrl) ?: run {
@@ -1971,9 +2053,8 @@ class MainActivity : AppCompatActivity() {
         }
         if (!twirling) {
             twirling = true
-            twirlStartedAtMs = SystemClock.uptimeMillis()
-            motionHint = null
-            motionHintPending = null
+            clubTwirl = ClubTwirl()
+            watchTwirlSideAfter(MOTION_SETTLE_MS)
             motionNetworkFailures = 0
             autoSettleProgress = 0f
             setRecordPhase(RecordPhase.STANDING)
@@ -1985,16 +2066,26 @@ class MainActivity : AppCompatActivity() {
 
     private fun twirlCurrent(attempt: Int) = attempt == motionAttempt && standCheckActive && twirling
 
+    /** A side of the twirl (or more of the same one) starts [settleMs] from now, with a clean slate for hints. */
+    private fun watchTwirlSideAfter(settleMs: Long) {
+        twirlSideFromMs = SystemClock.uptimeMillis() + settleMs
+        twirlBlockFromMs = twirlSideFromMs
+        twirlProblem = null
+        motionHint = null
+        motionHintPending = null
+    }
+
     private fun watchTwirl(base: String, attempt: Int) {
         if (!twirlCurrent(attempt)) return
         fun again(delayMs: Long) = handler.postDelayed({ watchTwirl(base, attempt) }, delayMs)
-        // Only movement since this step began counts.
-        val watched = SystemClock.uptimeMillis() - twirlStartedAtMs - MOTION_SETTLE_MS
+        // Only movement since this stretch began counts.
+        val askedAt = SystemClock.uptimeMillis()
+        val watched = askedAt - twirlBlockFromMs
         if (watched < MOTION_POLL_MS) {
             again(MOTION_POLL_MS - watched)
             return
         }
-        val path = "/motion?ms=${minOf(watched, MOTION_WINDOW_MS)}&min=${ClubMount.TWIRL_MIN_DPS.roundToInt()}"
+        val path = "/motion?ms=${minOf(watched, MOTION_WINDOW_MS)}&min=${ClubTwirl.MIN_DPS.roundToInt()}"
         wifiSession.get(endpointUrl(base, path), quiet = true) { body ->
             val turning = body?.let { ClubMount.Turning.parse(it) }
             runOnUiThread {
@@ -2003,14 +2094,16 @@ class MainActivity : AppCompatActivity() {
                     turning != null -> {
                         liveMotion = true
                         motionNetworkFailures = 0
-                        val spin = ClubMount.readTwirl(turning)
-                        val axis = spin.axis
-                        if (axis != null) {
-                            onTwirl(axis)
-                        } else {
-                            showTwirlProgress(spin)
-                            again(MOTION_POLL_MS)
-                        }
+                        val whole = watched >= ClubTwirl.BLOCK_MS
+                        // A problem stands until a whole stretch goes by without one.
+                        val problem = clubTwirl.problemWith(turning)
+                        if (problem != null || whole) twirlProblem = problem
+                        if (whole) twirlBlockFromMs = askedAt
+                        val event = if (whole) clubTwirl.add(turning) else ClubTwirl.Event.NONE
+                        if (event == ClubTwirl.Event.NONE) showTwirlProgress(turning.takeUnless { whole })
+                        else onTwirlEvent(event)
+                        // Finished or not (it checks).
+                        again(MOTION_POLL_MS)
                     }
                     liveMotion == null -> checkLiveMotion(base, attempt)
                     ++motionNetworkFailures >= MAX_MOTION_NETWORK_FAILURES -> motionLost()
@@ -2049,27 +2142,36 @@ class MainActivity : AppCompatActivity() {
         motionInFlight = true
         wifiSession.get(endpointUrl(base, "/capture")) { body ->
             // Parsed here, off the main thread: a few thousand samples.
-            val turning = body?.let { ClubMount.Turning.of(ImuCsvParser.parse(it), ClubMount.TWIRL_MIN_DPS) }
+            val blocks = body?.let { ClubTwirl.blocksOf(ImuCsvParser.parse(it)) }
             runOnUiThread {
                 // The capture bumped the unit's swing count: not a swing to download.
                 ignoreClubSwingsUntilMs = SystemClock.uptimeMillis() + MOTION_SWING_IGNORE_MS
                 if (attempt != motionAttempt) return@runOnUiThread
                 motionInFlight = false
                 if (!twirlCurrent(attempt)) return@runOnUiThread
-                if (turning == null) {
+                if (blocks == null) {
                     if (++motionNetworkFailures >= MAX_MOTION_NETWORK_FAILURES) motionLost() else startTwirl(null)
                     return@runOnUiThread
                 }
                 motionNetworkFailures = 0
-                val spin = ClubMount.readTwirl(turning)
-                val axis = spin.axis
-                if (axis != null) {
-                    onTwirl(axis)
-                } else {
-                    motionHint = twirlAdvice(spin)
-                    updateRecordHint()
-                    startTwirl(null)
+                var event = ClubTwirl.Event.NONE
+                val problems = ArrayList<ClubTwirl.Problem>()
+                for (block in blocks) {
+                    clubTwirl.problemWith(block)?.let { problems += it }
+                    event = clubTwirl.add(block)
+                    // What's left of the recording is from before the golfer was told.
+                    if (event != ClubTwirl.Event.NONE) break
                 }
+                if (event == ClubTwirl.Event.NONE) {
+                    // Only part of it was any good, or it wasn't enough yet.
+                    twirlProblem = problems.lastOrNull()?.takeIf { problems.size * 2 >= blocks.size }
+                    motionHint = twirlProblem?.let { twirlAdvice(it) }
+                    updateRecordHint()
+                } else {
+                    onTwirlEvent(event)
+                }
+                val wait = (twirlSideFromMs - SystemClock.uptimeMillis()).coerceAtLeast(0L)
+                handler.postDelayed({ if (twirlCurrent(attempt)) startTwirl(null) }, wait)
             }
         }
     }
@@ -2079,12 +2181,13 @@ class MainActivity : AppCompatActivity() {
         Toast.makeText(this, "Couldn't read the club sensor", Toast.LENGTH_SHORT).show()
     }
 
-    private fun showTwirlProgress(spin: ClubMount.Spin) {
-        autoSettleProgress = spin.progress
+    /** [latest] is the stretch still being watched, if one is. */
+    private fun showTwirlProgress(latest: ClubMount.Turning?) {
+        autoSettleProgress = clubTwirl.progress(latest)
         recordRing.showProgress(autoSettleProgress)
         val now = SystemClock.uptimeMillis()
-        val slow = now - twirlStartedAtMs > MOTION_SLOW_AFTER_MS
-        val hint = if (spin.problem != null || slow) twirlAdvice(spin) else null
+        val slow = now - twirlSideFromMs > MOTION_SLOW_AFTER_MS
+        val hint = twirlProblem?.let { twirlAdvice(it) } ?: "Keep it going — roll it a bit faster and further".takeIf { slow }
         // The first moments of a move can look like anything: wait for it to last.
         if (hint != motionHintPending) {
             motionHintPending = hint
@@ -2097,26 +2200,70 @@ class MainActivity : AppCompatActivity() {
     }
 
     /** What to do differently. */
-    private fun twirlAdvice(spin: ClubMount.Spin): String =
-        if (spin.problem != null) "Spin it on the shaft only — keep the clubhead from swinging around"
-        else "Keep it going — roll the grip back and forth a bit faster"
+    private fun twirlAdvice(problem: ClubTwirl.Problem): String = when (problem) {
+        ClubTwirl.Problem.TILTING -> "The shaft is swinging around — keep it still and level, and only roll it"
+        ClubTwirl.Problem.NOT_TURNED_OVER -> "Same side up as before — turn the club half over, then roll it"
+    }
+
+    /** What to do now. Both hands are on the club, so it's told when to turn over by buzz and ping. */
+    private fun twirlPrompt(): String = when {
+        clubTwirl.goingAgain && clubTwirl.onSecondSide ->
+            "The two sides don't quite agree. Keep rolling it as it is, until it buzzes"
+        clubTwirl.goingAgain -> "Turn the club over once more and roll it, until it buzzes"
+        clubTwirl.onSecondSide -> "Turn the club half over, so the sensor is underneath, and roll it the same way until it buzzes"
+        clubTwirl.startedOver -> "The two sides didn't match. Check the sensor is tight, then start again: sensor on top, club level, " +
+            "and roll it until it buzzes"
+        else -> "Hold the club level, sensor on top: grip in one hand, shaft resting in a loose ring of your other thumb and " +
+            "finger near the head. Roll the grip back and forth, big and steady, until it buzzes"
+    }
+
+    private fun onTwirlEvent(event: ClubTwirl.Event) {
+        when (event) {
+            ClubTwirl.Event.NONE -> return
+            ClubTwirl.Event.DONE -> {
+                clubTwirl.result?.let { onTwirl(it) }
+                return
+            }
+            ClubTwirl.Event.TURN_OVER -> watchTwirlSideAfter(TWIRL_TURN_OVER_MS)
+            // The same side up, and already rolling.
+            ClubTwirl.Event.KEEP_GOING -> watchTwirlSideAfter(0L)
+            ClubTwirl.Event.START_OVER -> watchTwirlSideAfter(TWIRL_TURN_OVER_MS)
+        }
+        // Carrying on as they are needs no signal: the next one is to turn it over.
+        if (event != ClubTwirl.Event.KEEP_GOING) {
+            vibrate(250)
+            playSwingPing()
+        }
+        autoSettleProgress = clubTwirl.progress()
+        // Re-renders the ring, the button's label and the hint.
+        setRecordPhase(RecordPhase.STANDING)
+    }
 
     /** The shaft's line is found: that's all the club needs. Kept for next time, too. */
-    private fun onTwirl(axis: FloatArray) {
-        val reading = ClubMount.readingFromAxis(axis)
-        val mount = ClubMount.fromSensorReading(reading) ?: return startTwirl(null)
-        // Taken again with the sensor untouched, the two should agree to a degree or two.
+    private fun onTwirl(result: ClubTwirl.Result) {
+        val reading = ClubMount.readingFromAxis(result.axis)
+        val mount = ClubMount.fromSensorReading(reading) ?: return motionLost()
+        // Taken again with the sensor untouched, the two should agree to a degree or so.
         val change = SensorPrefs.lastClubReadings(this)?.takeIf { it.club == selectedClub }
             ?.let { ClubMount.fromSensorReading(it.shaft) }?.shaftAngleTo(mount)
-        setClubShaft(reading, mount)
-        SensorPrefs.saveClubReadings(this, SensorPrefs.ClubReadings(selectedClub, System.currentTimeMillis(), reading))
+        setClubShaft(reading, mount, result.withinDeg)
+        SensorPrefs.saveClubReadings(
+            this, SensorPrefs.ClubReadings(selectedClub, System.currentTimeMillis(), reading, result.withinDeg)
+        )
         endStandCheck()
-        vibrate(60)
-        val message = "Club calibrated" + (change?.let { String.format(" · %.1f° from last time", it) }.orEmpty())
+        vibrateTwice()
+        playSwingPing()
+        val message = twirlQuality(result.withinDeg).replaceFirstChar { it.uppercase() } +
+            change?.let { String.format(" · %.1f° from last time", it) }.orEmpty() +
+            if (ClubTwirl.Quality.of(result.withinDeg) == ClubTwirl.Quality.ROUGH) " · tap Redo for a better one" else ""
         Toast.makeText(this, message, Toast.LENGTH_LONG).show()
     }
 
-    private fun setClubShaft(reading: FloatArray, mount: ClubMount) {
+    private fun twirlQuality(withinDeg: Float) =
+        String.format("%s twirl · within about %.1f°", ClubTwirl.Quality.of(withinDeg).label, withinDeg)
+
+    private fun setClubShaft(reading: FloatArray, mount: ClubMount, withinDeg: Float?) {
+        clubShaftWithinDeg = withinDeg
         if (bothSensors) {
             clubStandingReading = reading
             clubStandingLeanDeg = mount.offAxisDeg
@@ -2132,7 +2279,7 @@ class MainActivity : AppCompatActivity() {
         if (!standCheckActive || !twirling) return
         val last = SensorPrefs.lastClubReadings(this) ?: return
         val mount = ClubMount.fromSensorReading(last.shaft) ?: return
-        setClubShaft(last.shaft, mount)
+        setClubShaft(last.shaft, mount, last.withinDeg)
         // The app may have opened on another club than the one the sensor is on.
         val index = CLUB_NAMES.indexOf(last.club)
         if (index >= 0 && last.club != selectedClub) selectClub(last.club, clubChips[index])
@@ -2198,8 +2345,9 @@ class MainActivity : AppCompatActivity() {
 
     private fun updateStandRow() {
         val reading = standingReading ?: clubStandingReading.takeIf { bothSensors }
+        val twirlNote = clubShaftWithinDeg?.let { " · ${twirlQuality(it)}" }.orEmpty()
         standCaption.text = if (twirling) {
-            "Rolling the grip back and forth…"
+            if (clubTwirl.onSecondSide) "Rolling the club, second side up…" else "Rolling the club, first side up…"
         } else if (bothSensors) when {
             standCheckActive && hipStage == HipStage.HINGE -> "Hinged into address and still…"
             standCheckActive -> "Standing tall and still…"
@@ -2207,16 +2355,16 @@ class MainActivity : AppCompatActivity() {
                 if (standingReading == null) "Hips: not taken" else hipClipSummary(),
                 when {
                     clubStandingReading == null -> "club: not taken"
-                    clubStandingLeanDeg < 2f -> "club sensor along the shaft"
-                    else -> String.format("club sensor %.0f° off the shaft", clubStandingLeanDeg)
+                    clubStandingLeanDeg < 2f -> "club sensor along the shaft$twirlNote"
+                    else -> String.format("club sensor %.0f° off the shaft", clubStandingLeanDeg) + twirlNote
                 }
             ).joinToString(" · ")
             connectionState == SensorConnectionState.SESSION_ACTIVE -> "Not taken · both use the sensors' own axes"
             else -> "Taken when you connect: stand tall, hinge into address, then twirl the club"
         } else if (activeKind == SensorKind.CLUB) when {
             standCheckActive -> "Twirling the club…"
-            reading != null && standingLeanDeg < 2f -> "Sensor sits along the shaft"
-            reading != null -> String.format("Sensor %.0f° off the shaft · corrected", standingLeanDeg)
+            reading != null && standingLeanDeg < 2f -> "Sensor sits along the shaft$twirlNote"
+            reading != null -> String.format("Sensor %.0f° off the shaft · corrected", standingLeanDeg) + twirlNote
             connectionState == SensorConnectionState.SESSION_ACTIVE -> "Not taken · shaft line guessed at address"
             else -> "Taken when you connect: twirl the club"
         } else when {
@@ -2456,16 +2604,20 @@ class MainActivity : AppCompatActivity() {
             if (isPlaying) pausePlayback() else playFromCurrent()
         }
 
-        swingTimeline.listener = object : SwingTimelineView.Listener {
+        val scrub = object : SwingTimelineView.Listener {
             override fun onScrubStart() = pausePlayback()
             override fun onScrub(positionMs: Long) = seekTo(positionMs)
         }
+        swingTimeline.listener = scrub
+        clubGauges.drag.listener = scrub
+        planeTrace.drag.listener = scrub
 
         stepBackButton.setOnClickListener { stepFrame(-1) }
         stepForwardButton.setOnClickListener { stepFrame(1) }
 
         momentTakeaway.setOnClickListener { jumpToMoment(0) }
         momentTop.setOnClickListener { jumpToMoment(1) }
+        momentClubTurns.setOnClickListener { jumpToMoment(MOMENT_CLUB_TURNS) }
         momentPeakSpeed.setOnClickListener { jumpToMoment(2) }
         // Max open for the hips, impact for the club.
         momentMaxOpen.setOnClickListener { jumpToMoment(3) }
@@ -2480,8 +2632,10 @@ class MainActivity : AppCompatActivity() {
     private fun showSwing(hip: SwingAnalysis?, club: ClubSwingAnalysis?) {
         swingGauges.setSwing(hip)
         clubGauges.setSwing(club)
+        renderClubMoments(club)
         planeTrace.setSwing(club)
-        planeSection.visibility = if (planeTrace.hasPath(club)) View.VISIBLE else View.GONE
+        planeSection.visibility = if (planeTrace.hasPath) View.VISIBLE else View.GONE
+        renderPlaneCaption()
         val liftVsTurn = if (hip != null && club != null) SwingPair.liftVsTurn(hip, club, pairOffsetMs ?: 0L) else null
         liftChart.setData(liftVsTurn)
         liftSection.visibility = if (liftVsTurn != null) View.VISIBLE else View.GONE
@@ -2498,14 +2652,134 @@ class MainActivity : AppCompatActivity() {
         for (slot in 0..3) {
             listOf(momentTakeaway, momentTop, momentPeakSpeed, momentMaxOpen)[slot].isEnabled = momentIndex(hip, club, slot) != null
         }
+        momentClubTurns.visibility = if (momentIndex(hip, club, MOMENT_CLUB_TURNS) != null) View.VISIBLE else View.GONE
         val hasSwing = (hip?.timesMs?.isNotEmpty() ?: false) || (club?.timesMs?.isNotEmpty() ?: false)
         stepBackButton.isEnabled = hasSwing
         stepForwardButton.isEnabled = hasSwing
         playPauseButton.isEnabled = hasSwing
     }
 
-    /** Sample index of key moment [slot]: takeaway, top, peak speed, then max open (hip) or impact (club). */
+    /** The moments numbered on the face-on picture, each a tap away, and what the picture rests on. */
+    private fun renderClubMoments(club: ClubSwingAnalysis?) {
+        val moments = clubGauges.moments
+        clubMomentsSection.visibility = if (club != null && moments.isNotEmpty()) View.VISIBLE else View.GONE
+        clubMomentRows.removeAllViews()
+        if (club == null || moments.isEmpty()) return
+        moments.forEachIndexed { k, moment ->
+            val row = layoutInflater.inflate(R.layout.view_moment_row, clubMomentRows, false)
+            row.findViewById<TextView>(R.id.momentRowNumber).text = "${k + 1}"
+            row.findViewById<TextView>(R.id.momentRowName).text = moment.name
+            row.findViewById<TextView>(R.id.momentRowNote).text = moment.note
+            row.findViewById<TextView>(R.id.momentRowValue).text = moment.value
+            row.setOnClickListener {
+                pausePlayback()
+                seekTo(club.timesMs[moment.index])
+            }
+            clubMomentRows.addView(row)
+        }
+        val ghosts = "Drag the clubhead to move through the swing, or tap its path to jump there. Faint lines are the club every ${ClubGaugesView.GHOST_MS} ms coming down: the wider apart, the faster. "
+        if (clubGauges.isMeasured) {
+            bindDropdown(
+                faceOnInfo, HOW_TO_READ,
+                ghosts + "To scale, from the sensor's own movement. Shaft angles are measured closely; where the hands and " +
+                    "clubhead are can be a few inches off, more if you set up with your hands well ahead of the ball, because they're " +
+                    "taken as straight above it. Past impact (dotted) the hands are a guess. Tap a line above to jump to it."
+            )
+        } else {
+            bindDropdown(
+                faceOnInfo, HANDS_MODELED,
+                ghosts + "The sensor's movement couldn't be followed in this swing, so where the hands are (dashed) is modeled; " +
+                    "the shaft's angle and speed are measured. Tap a line above to jump to it."
+            )
+        }
+    }
+
+    // --- Explanations folded away under one line ---
+
+    /** Makes a view_dropdown open and close. It stays as it was left when the swing changes. */
+    private fun setupDropdown(dropdown: View, title: String = HOW_TO_READ, text: String = "") {
+        val header = dropdown.findViewById<View>(R.id.dropdownHeader)
+        val body = dropdown.findViewById<View>(R.id.dropdownBody)
+        fun show(open: Boolean) {
+            body.visibility = if (open) View.VISIBLE else View.GONE
+            dropdown.findViewById<View>(R.id.dropdownChevron).rotation = if (open) 180f else 0f
+            ViewCompat.setStateDescription(header, if (open) "Open" else "Closed")
+        }
+        show(false)
+        header.setOnClickListener { show(body.visibility != View.VISIBLE) }
+        bindDropdown(dropdown, title, text)
+    }
+
+    private fun bindDropdown(dropdown: View, title: String, text: String) {
+        dropdown.findViewById<TextView>(R.id.dropdownTitle).text = title
+        dropdown.findViewById<TextView>(R.id.dropdownBody).text = text
+    }
+
+    /** What the club path rests on, and the sensor distance it needs. */
+    private fun renderPlaneCaption() {
+        if (planeTrace.isMeasured) {
+            bindDropdown(
+                planeInfo, HOW_TO_READ,
+                "Drag the clubhead to move through the swing. The path runs from address to impact, seen from straight behind, measured from the sensor's own " +
+                    "movement. Expect it to be a few inches off, more with your hands well ahead of the ball at address: " +
+                    "the target line comes from how the shaft sits there. A phone's video looks different, since the club " +
+                    "swings toward the camera. Late in the downswing the sensor passes its limit, so part of the path is " +
+                    "filled in to end at the ball. Dashed: the shaft's plane at address. Mirrored to a right-hander's view."
+            )
+        } else {
+            bindDropdown(
+                planeInfo, HANDS_MODELED,
+                "Drag the clubhead to move through the swing. The path runs from address to impact, as a camera behind you would see it. The sensor's movement " +
+                    "couldn't be followed in this swing, so where the hands are is modeled; the shaft's angle and the " +
+                    "plane numbers are measured. Dashed: the shaft's plane at address. Mirrored to a right-hander's view."
+            )
+        }
+        val inches = SensorPlacement.fromGripEndIn(SensorPlacement.belowHandsM)
+        sensorSpotButton.text = if (SensorPlacement.savedM == null) {
+            String.format("Sensor assumed %.0f in from the end of the grip · Tap to set yours", inches)
+        } else {
+            String.format("Sensor %.1f in from the end of the grip · Change", inches)
+        }
+    }
+
+    /** Where the sensor sits on the shaft: measured once, and every swing's path is read with it. */
+    private fun showSensorSpotDialog() {
+        val content = layoutInflater.inflate(R.layout.dialog_sensor_spot, null)
+        val input = content.findViewById<EditText>(R.id.sensorSpotInput)
+        SensorPlacement.savedM?.let { input.setText(String.format(Locale.US, "%.1f", SensorPlacement.fromGripEndIn(it))) }
+        input.setSelection(input.text.length)
+        val dialog = MaterialAlertDialogBuilder(this)
+            .setTitle("Where the sensor sits")
+            .setView(content)
+            .setPositiveButton("Save", null)
+            .setNegativeButton("Cancel", null)
+            .create()
+        dialog.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE)
+        dialog.setOnShowListener {
+            input.requestFocus()
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val inches = input.text.toString().trim().replace(',', '.').toFloatOrNull()
+                if (inches == null || inches !in SensorPlacement.MIN_IN..SensorPlacement.MAX_IN) {
+                    input.error = String.format("Between %.0f and %.0f inches", SensorPlacement.MIN_IN, SensorPlacement.MAX_IN)
+                } else {
+                    dialog.dismiss()
+                    SensorPlacement.save(this, SensorPlacement.belowHandsFor(inches))
+                    renderPlaneCaption()
+                    // Read again with the new distance: the swing on show, and the averages behind it.
+                    shownEntry?.takeIf { it.file.exists() }?.let { openHistoryEntry(it) }
+                    analyzeActivePlayer()
+                }
+            }
+        }
+        dialog.show()
+    }
+
+    /**
+     * Sample index of key moment [slot]: takeaway, top, peak speed, then max open (hip) or impact
+     * (club); [MOMENT_CLUB_TURNS] only where the shaft turned around apart from the top.
+     */
     private fun momentIndex(hip: SwingAnalysis?, club: ClubSwingAnalysis?, slot: Int): Int? {
+        if (slot == MOMENT_CLUB_TURNS) return club?.phases?.let { p -> p.turnaround.takeIf { it != p.top } }
         if (club != null) {
             val p = club.phases ?: return null
             return when (slot) {
@@ -2689,7 +2963,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun standLabel() = when {
-        twirling -> "Twirl"
+        twirling && clubTwirl.goingAgain -> "Twirl more"
+        twirling -> if (clubTwirl.onSecondSide) "Twirl 2/2" else "Twirl 1/2"
         rig == Rig.CLUB -> "Twirl"
         hipStage == HipStage.HINGE -> "Hinge"
         else -> "Stand tall"
@@ -2704,8 +2979,7 @@ class MainActivity : AppCompatActivity() {
         updateLastClubReadingsButton()
         recordHint.text = when (recordPhase) {
             RecordPhase.STANDING -> when {
-                twirling -> (motionHint
-                    ?: "Roll the grip back and forth in your fingers so the club spins on its shaft, until it buzzes") + " · tap to skip"
+                twirling -> (motionHint ?: twirlPrompt()) + " · tap to skip"
                 hipStage == HipStage.HINGE -> (hingeHint ?: "Hinge forward from the hips into your address posture, hips level, and hold until it buzzes") +
                     " · tap to skip"
                 bothSensors -> standLeanWarningDeg?.let { "The hip sensor leans $it° — clip it on upright · tap to skip" }
@@ -3096,6 +3370,11 @@ class MainActivity : AppCompatActivity() {
         getVibrator().vibrate(VibrationEffect.createOneShot(durationMs, 255))
     }
 
+    /** Finished, as opposed to one long buzz for the next part. */
+    private fun vibrateTwice() {
+        getVibrator().vibrate(VibrationEffect.createWaveform(longArrayOf(0, 120, 100, 120), intArrayOf(0, 255, 0, 255), -1))
+    }
+
     /**
      * The "swing now!" cue needs to read as far more urgent than the countdown
      * ticks, but amplitude is already maxed at 255 (createOneShot's ceiling) --
@@ -3217,6 +3496,8 @@ class MainActivity : AppCompatActivity() {
                 clubSwing = clubAnalysis,
                 turnAverage = hip.latest?.turnAverage,
                 tempoAverage = clubPart.latest?.tempoAverage,
+                shaftSpeedAverage = clubPart.latest?.shaftSpeedAverage,
+                consistency = clubPart.latest?.consistency,
                 alignment = alignment,
                 sequence = sequence,
                 takeaway = takeaway
@@ -3304,7 +3585,7 @@ class MainActivity : AppCompatActivity() {
         Log.d("MainActivity", "parsed ${samples.size} club samples")
         val mount = ClubMount.fromCsv(raw)
         val analysis = if (samples.isEmpty()) null else ClubSwingAnalysis.analyze(
-            samples, OrientationEstimator.estimate(samples), mount, ClubCatalog.lengthMeters(club)
+            samples, mount, ClubCatalog.lengthMeters(club), SensorPlacement.forCsv(raw)
         )
         analysis?.let {
             Log.d(
@@ -3324,18 +3605,25 @@ class MainActivity : AppCompatActivity() {
         if (entry != null && analysis != null) SwingMetrics.remember(entry, analysis, mount)
 
         val latest = analysis?.let {
-            // Tempo is what the card leads with, so it's the tempo that's compared.
-            val otherTempos = store.list()
+            val shownAt = entry?.timestampMillis ?: System.currentTimeMillis()
+            // This club's other real swings, newest first.
+            val others = store.list()
                 .filter { other -> other.club == club && other.file.path != entry?.file?.path }
                 .mapNotNull { other ->
-                    (SwingMetrics.summaryFor(other) as? ClubSwingAnalysis.Summary)?.takeIf { s -> s.counts }?.tempoRatio
+                    (SwingMetrics.summaryFor(other) as? ClubSwingAnalysis.Summary)?.takeIf { s -> s.counts }
+                        ?.let { s -> other.timestampMillis to s }
                 }
+            fun average(pick: (ClubSwingAnalysis.Summary) -> Float?): Float? =
+                others.mapNotNull { (_, s) -> pick(s) }.takeIf { values -> values.isNotEmpty() }?.average()?.toFloat()
             LatestSwing(
                 club = club,
-                timestampMillis = entry?.timestampMillis ?: System.currentTimeMillis(),
+                timestampMillis = shownAt,
                 hip = null,
                 clubSwing = it,
-                tempoAverage = if (otherTempos.isEmpty()) null else otherTempos.average().toFloat()
+                tempoAverage = average { s -> s.tempoRatio },
+                shaftSpeedAverage = average { s -> s.peakShaftSpeedDps },
+                // An older swing opened from history is read with the ones leading up to it.
+                consistency = ClubConsistency.of(listOf(shownAt to it.summary) + others.filter { (at, _) -> at <= shownAt })
             )
         }
         return Prepared(null, analysis, latest, savedEntry, samples.size)
@@ -3374,6 +3662,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         latestSwing = latest
+        if (savedEntry != null) shownEntry = savedEntry
         renderSummary()
         if (savedEntry != null) onHistoryChanged()
 
@@ -3413,9 +3702,11 @@ class MainActivity : AppCompatActivity() {
         renderTakeaway(latest)
 
         latest.clubSwing?.takeIf { !(latest.isPair && summaryShowsHips) }?.let {
-            renderClubSummary(it, clubName, latest.tempoAverage, latest.club)
+            renderClubSummary(it, clubName, latest)
             return
         }
+        summaryConsistency.visibility = View.GONE
+        summaryClubDetails.visibility = View.GONE
         val hip = latest.hip ?: return
         val s = hip.summary
         val q = hip.quality
@@ -3462,7 +3753,7 @@ class MainActivity : AppCompatActivity() {
             when {
                 transition == null -> "Needs a full swing on both"
                 abs(transition) < 10L -> "Hips and club turned back together"
-                transition > 0L -> "Hips turned back ${transition} ms before the club reached the top"
+                transition > 0L -> "Hips turned back ${transition} ms before the club did"
                 else -> "Club turned back ${-transition} ms before the hips"
             },
             when {
@@ -3619,11 +3910,13 @@ class MainActivity : AppCompatActivity() {
     // --- Latest club swing ---
 
     /**
-     * The club card leads with tempo, the club's surest number, with the shaft's speed, plane
-     * and positions in the tiles under it. The face, clubhead speed and shaft lean at impact
-     * aren't shown: setup by hand can't pin them down closely enough to coach from.
+     * The club card leads with tempo, the club's surest number, with the shaft's speed, release
+     * timing, plane and top in the tiles under it, then how repeatable they are. The face,
+     * clubhead speed and shaft lean at impact aren't shown: setup by hand can't pin them down
+     * closely enough to coach from.
      */
-    private fun renderClubSummary(a: ClubSwingAnalysis, clubName: String, averageTempo: Float?, clubCode: String) {
+    private fun renderClubSummary(a: ClubSwingAnalysis, clubName: String, latest: LatestSwing) {
+        val averageTempo = latest.tempoAverage
         val s = a.summary
         val q = a.quality
         val tempo = s.tempoRatio
@@ -3637,7 +3930,9 @@ class MainActivity : AppCompatActivity() {
         }
 
         renderClubWarnings(q)
-        renderClubInsights(s, q, clubCode)
+        renderClubInsights(s, q, latest.club, clubName, latest.shaftSpeedAverage)
+        renderConsistency(latest.consistency, s, clubName)
+        renderClubDetails(s)
         renderDataLine(q.sampleRateHz, q.sampleCount, q.hasGaps, q.maxGapMs)
     }
 
@@ -3678,20 +3973,58 @@ class MainActivity : AppCompatActivity() {
         showWarnings(messages)
     }
 
-    private fun renderClubInsights(s: ClubSwingAnalysis.Summary, q: ClubSwingAnalysis.Quality, clubCode: String) {
+    private fun renderClubInsights(
+        s: ClubSwingAnalysis.Summary,
+        q: ClubSwingAnalysis.Quality,
+        clubCode: String,
+        clubName: String,
+        averageSpeed: Float?
+    ) {
         val clipped = q.gyroSaturatedAtDps != null
 
-        // How fast the shaft itself turned, straight from the gyro: for comparing like with like.
+        // How fast the shaft itself turned, straight from the gyro. The raw number means little
+        // on its own, so it's read against the player's other swings with this club.
         val peak = s.peakShaftSpeedDps
-        val early = s.peakSpeedBeforeImpactMs
+        val speedChange = if (peak != null && averageSpeed != null && averageSpeed > 0f && !clipped) {
+            (peak / averageSpeed - 1f) * 100f
+        } else {
+            null
+        }
+        val rawSpeed = peak?.let { String.format(if (clipped) "%,.0f+" else "%,.0f", it) }
         bindInsight(
             insightSpeed, R.drawable.ic_bolt, "Peak shaft speed",
-            peak?.let { valueWithUnit(String.format(if (clipped) "%,.0f+" else "%,.0f", it), "°/s") } ?: "—",
             when {
-                peak == null -> "Downswing not captured"
-                early == null -> "Compare with this club only"
-                early >= 15L -> "Peaked $early ms before impact"
-                else -> "Peaked at impact"
+                rawSpeed == null -> "—"
+                speedChange == null -> valueWithUnit(rawSpeed, "°/s")
+                abs(speedChange) < 1f -> "On average"
+                speedChange > 0f -> String.format("%.0f%% faster", speedChange)
+                else -> String.format("%.0f%% slower", -speedChange)
+            },
+            when {
+                rawSpeed == null -> "Downswing not captured"
+                speedChange != null && abs(speedChange) < 1f -> "for your $clubName · $rawSpeed°/s"
+                speedChange != null -> "than your $clubName avg · $rawSpeed°/s"
+                clipped -> "Past the sensor's limit"
+                else -> "First $clubName swing"
+            }
+        )
+
+        // When the shaft was fastest: an early peak means it was already slowing by the ball.
+        // A practice swing has no strike to time it against, only where the shaft came back.
+        val early = s.peakSpeedBeforeImpactMs.takeIf { !clipped }
+        bindInsight(
+            insightSetup, R.drawable.ic_wave, "Release timing",
+            when {
+                early == null -> "—"
+                early == 0L -> "At impact"
+                else -> valueWithUnit("$early", "ms early")
+            },
+            when {
+                clipped -> "Past the sensor's speed limit"
+                early == null -> "Downswing not captured"
+                q.impactSource == ClubSwingAnalysis.ImpactSource.SHAFT_RETURN -> "Approximate · no ball strike"
+                early >= RELEASE_EARLY_MS -> "Shaft was slowing by the ball"
+                else -> "Shaft fastest close to the ball"
             }
         )
 
@@ -3706,36 +4039,15 @@ class MainActivity : AppCompatActivity() {
             }
         )
 
-        bindInsight(
-            insightSetup, R.drawable.ic_angle, "Shaft at address",
-            s.addressShaftAngleDeg?.let { String.format("%.0f°", it) } ?: "—",
-            "From the ground"
-        )
-
-        bindInsight(
-            insightPosture, R.drawable.ic_rotate, "Backswing length",
-            s.backswingArcDeg?.let { String.format("%.0f°", it) } ?: "—",
-            if (s.backswingArcDeg == null) "Needs a full swing" else "Around the hands · 270° is parallel"
-        )
-
         // Swing plane: the downswing's tilt against the backswing's.
         val shift = s.planeShiftDeg
         bindInsight(
-            insightLeadHip, R.drawable.ic_level, "Swing plane",
-            when {
-                shift == null -> "—"
-                abs(shift) < 2f -> "On plane"
-                shift > 0f -> String.format("%.0f° steeper", shift)
-                else -> String.format("%.0f° flatter", -shift)
-            },
-            if (s.backswingPlaneDeg != null && s.downswingPlaneDeg != null) {
-                String.format("%.0f° back · %.0f° down", s.backswingPlaneDeg, s.downswingPlaneDeg)
-            } else {
-                "Needs a full swing"
-            }
+            insightPosture, R.drawable.ic_level, "Plane shift",
+            shift?.let { ClubConsistency.Stat.PLANE_SHIFT.words(it) } ?: "—",
+            if (shift == null) "Needs a full swing" else "Coming down vs going back"
         )
 
-        // At the top: how far the club went round, against a target short of parallel for this club.
+        // At the top: where the club is as the hands start down, against a target short of parallel for it.
         val atTop = s.shaftAtTopDeg
         val arc = s.backswingArcDeg
         val target = ClubCatalog.topTargetShortOfParallelDeg(clubCode)
@@ -3745,18 +4057,17 @@ class MainActivity : AppCompatActivity() {
             String.format("target %.0f–%.0f° short", target.start, target.endInclusive)
         }
         bindInsight(
-            insightRange, R.drawable.ic_club, "At the top",
+            insightLeadHip, R.drawable.ic_club, "At the top",
             when {
-                atTop != null && abs(atTop) < 3f -> "Parallel"
-                atTop != null && atTop > 0f -> String.format("%.0f° short", atTop)
-                atTop != null -> String.format("%.0f° past", -atTop)
-                arc != null -> String.format("%.0f° arc", arc)
+                atTop != null -> ClubConsistency.Stat.AT_TOP.words(atTop)
+                arc != null -> "Short swing"
                 else -> "—"
             },
             when {
                 arc == null -> "Needs a full swing"
-                atTop != null -> "of parallel · $targetText"
-                else -> "Club didn't get past vertical · $targetText"
+                atTop == null -> "Shaft wasn't past vertical · $targetText"
+                s.topFromHands -> "As your hands start down · $targetText"
+                else -> "Deepest point · $targetText"
             },
             when {
                 atTop == null -> null
@@ -3766,6 +4077,72 @@ class MainActivity : AppCompatActivity() {
                 else -> R.color.status_pending
             }
         )
+
+        // The narrowing at the top: the club still going back while the hands have started down.
+        val lag = s.transitionLagMs
+        bindInsight(
+            insightRange, R.drawable.ic_timer, "Transition lag",
+            when {
+                lag == null -> "—"
+                abs(lag) < KeyMoments.LAG_TOGETHER_MS -> "Together"
+                else -> valueWithUnit("${abs(lag)}", "ms")
+            },
+            when {
+                lag == null -> if (arc == null) "Needs a full swing" else "Hands couldn't be tracked"
+                abs(lag) < KeyMoments.LAG_TOGETHER_MS -> "Hands and club changed direction as one"
+                lag > 0L -> "Club kept going back after your hands started down"
+                else -> "Club started down before your hands"
+            }
+        )
+    }
+
+    /** How repeatable the last few swings with this club were: what varies most, then every swing as a dot. */
+    private fun renderConsistency(c: ClubConsistency?, shown: ClubSwingAnalysis.Summary, clubName: String) {
+        summaryConsistency.visibility = View.VISIBLE
+        val enough = if (c == null) View.GONE else View.VISIBLE
+        consistencyHeadline.visibility = enough
+        consistencyChart.visibility = enough
+        consistencyInfo.visibility = enough
+        // The swing on show leads the list, unless it wasn't a full one.
+        consistencyChart.setData(c, if (shown.counts) 0 else null)
+        consistencyNote.visibility = if (c?.variesMost == null) View.VISIBLE else View.GONE
+        if (c == null) {
+            consistencyTitle.text = "Consistency"
+            consistencyNote.text = "Shows how repeatable you are after ${ClubConsistency.MIN_SWINGS} full swings with your $clubName."
+            return
+        }
+        consistencyTitle.text = "Consistency · last ${c.swings} swings"
+        consistencyHeadline.text = when (c.variesMost) {
+            ClubConsistency.Stat.TEMPO -> "Your tempo varies the most"
+            ClubConsistency.Stat.AT_TOP -> "Your position at the top varies the most"
+            ClubConsistency.Stat.PLANE_SHIFT -> "Your plane shift varies the most"
+            ClubConsistency.Stat.SHAFT_SPEED -> "Your shaft speed varies the most"
+            null -> "Steady across the board"
+        }
+        consistencyNote.text = "Your swings are as alike as the sensor can tell."
+    }
+
+    /** Numbers that back up the tiles but don't say much alone, folded away until asked for. */
+    private fun renderClubDetails(s: ClubSwingAnalysis.Summary) {
+        summaryClubDetails.visibility = View.VISIBLE
+        clubDetailsRows.removeAllViews()
+        fun row(label: String, value: Float?, note: String) =
+            addStatRow(clubDetailsRows, label, value?.let { String.format("%.0f°", it) } ?: "—", note)
+        row("Shaft at address", s.addressShaftAngleDeg, "From the ground")
+        row("Backswing length", s.backswingArcDeg, "At its deepest, around the hands · 270° is about parallel")
+        row("Backswing plane", s.backswingPlaneDeg, "Tilt from the ground")
+        row("Downswing plane", s.downswingPlaneDeg, "Tilt from the ground")
+    }
+
+    private fun addStatRow(parent: LinearLayout, label: String, value: String, note: String?) {
+        val row = LayoutInflater.from(this).inflate(R.layout.view_stat_row, parent, false)
+        row.findViewById<TextView>(R.id.statRowLabel).text = label
+        row.findViewById<TextView>(R.id.statRowValue).text = value
+        row.findViewById<TextView>(R.id.statRowNote).apply {
+            visibility = if (note == null) View.GONE else View.VISIBLE
+            text = note
+        }
+        parent.addView(row)
     }
 
     private fun renderWarnings(q: SwingAnalysis.Quality) {

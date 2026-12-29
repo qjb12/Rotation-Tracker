@@ -66,4 +66,19 @@ class OrientationEstimatorTest {
         // negative (flipped) the way the old sin(error)-based correction did.
         assertEquals(true, last[4] > 0.9f)
     }
+
+    @Test
+    fun `from the gyro alone, a misleading accelerometer changes nothing`() {
+        // Speeding up steadily to 180 deg/s over a second: 90 degrees about x. The accelerometer
+        // reads 1 g along y throughout, which would drag the levelled estimate off.
+        val samples = (0..100).map { i ->
+            ImuSample(tMs = i * 10L, ax = 0f, ay = 9.81f, az = 0f, gx = 1.8f * i, gy = 0f, gz = 0f)
+        }
+
+        val matrices = OrientationEstimator.fromGyro(samples)
+
+        assertEquals(samples.size, matrices.size)
+        val expected = floatArrayOf(1f, 0f, 0f, 0f, 0f, -1f, 0f, 1f, 0f)
+        for (i in 0 until 9) assertEquals("component $i", expected[i], matrices.last()[i], 1e-3f)
+    }
 }

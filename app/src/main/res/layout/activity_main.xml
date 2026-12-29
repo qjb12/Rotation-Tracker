@@ -924,6 +924,79 @@
                             android:layout_marginStart="4dp"/>
                     </LinearLayout>
 
+                    <!-- Club: how repeatable the last few swings with it were, a dot for each -->
+                    <LinearLayout
+                        android:id="@+id/summaryConsistency"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="16dp"
+                        android:orientation="vertical"
+                        android:visibility="gone"
+                        tools:visibility="visible">
+
+                        <TextView
+                            android:id="@+id/consistencyTitle"
+                            style="@style/Text.Overline"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="Consistency · last 10 swings"/>
+
+                        <TextView
+                            android:id="@+id/consistencyHeadline"
+                            style="@style/Text.Title"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="6dp"
+                            tools:text="Your top position varies the most"/>
+
+                        <TextView
+                            android:id="@+id/consistencyNote"
+                            style="@style/Text.Caption"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="4dp"
+                            android:textSize="12sp"/>
+
+                        <com.example.rotationtracker.ConsistencyView
+                            android:id="@+id/consistencyChart"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="14dp"/>
+
+                        <include
+                            android:id="@+id/consistencyInfo"
+                            layout="@layout/view_dropdown"/>
+                    </LinearLayout>
+
+                    <!-- Club: the supporting numbers, folded away until asked for (rows added in code) -->
+                    <LinearLayout
+                        android:id="@+id/summaryClubDetails"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:orientation="vertical"
+                        android:visibility="gone"
+                        tools:visibility="visible">
+
+                        <TextView
+                            android:id="@+id/clubDetailsToggle"
+                            style="@style/Text.Caption"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:minHeight="48dp"
+                            android:gravity="center_vertical"
+                            android:background="?attr/selectableItemBackground"
+                            android:fontFamily="sans-serif-medium"
+                            android:text="Show details"/>
+
+                        <LinearLayout
+                            android:id="@+id/clubDetailsRows"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:orientation="vertical"
+                            android:visibility="gone"/>
+                    </LinearLayout>
+
                     <!-- Both sensors: how hips and club moved against each other -->
                     <LinearLayout
                         android:id="@+id/summarySequence"
@@ -1118,9 +1191,29 @@
                     <com.example.rotationtracker.ClubGaugesView
                         android:id="@+id/clubGauges"
                         android:layout_width="match_parent"
-                        android:layout_height="272dp"
+                        android:layout_height="376dp"
                         android:layout_marginTop="14dp"
                         android:visibility="gone"/>
+
+                    <!-- Club swings: the moments numbered on the face-on picture, and what it's drawn from -->
+                    <LinearLayout
+                        android:id="@+id/clubMomentsSection"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:orientation="vertical"
+                        android:visibility="gone">
+
+                        <LinearLayout
+                            android:id="@+id/clubMomentRows"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:orientation="vertical"/>
+
+                        <include
+                            android:id="@+id/faceOnInfo"
+                            layout="@layout/view_dropdown"/>
+                    </LinearLayout>
 
                     <!-- Club swings: the clubhead's path down the line, takeaway to impact -->
                     <LinearLayout
@@ -1144,14 +1237,19 @@
                             android:layout_height="300dp"
                             android:layout_marginTop="8dp"/>
 
+                        <include
+                            android:id="@+id/planeInfo"
+                            layout="@layout/view_dropdown"/>
+
                         <TextView
+                            android:id="@+id/sensorSpotButton"
                             style="@style/Text.Caption"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:layout_marginTop="6dp"
-                            android:textSize="12sp"
-                            android:textColor="@color/ink_tertiary"
-                            android:text="The clubhead's path from address to impact, as a camera behind you would see it. The shaft's angle is measured every millisecond; where the hands are is modeled, since the sensor can't see them. Dashed: the shaft's plane at address. Plane numbers are measured. Mirrored to a right-hander's view."/>
+                            android:minHeight="48dp"
+                            android:gravity="center_vertical"
+                            android:background="?attr/selectableItemBackground"
+                            android:fontFamily="sans-serif-medium"/>
                     </LinearLayout>
 
                     <!-- Both sensors: how far the shaft lifts for the hips' turn, takeaway to top -->
@@ -1176,14 +1274,9 @@
                             android:layout_height="230dp"
                             android:layout_marginTop="8dp"/>
 
-                        <TextView
-                            style="@style/Text.Caption"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="6dp"
-                            android:textSize="12sp"
-                            android:textColor="@color/ink_tertiary"
-                            android:text="Shaft lift is the up-and-down part of the shaft's swing, measured by the club sensor, leaving out its turn round your body. The steeper the line, the more the club is going up for each degree your hips turn: an arms-only takeaway shoots straight up first. Dashed rays are fixed ratios to read the slope against; dots are every 50 ms."/>
+                        <include
+                            android:id="@+id/liftInfo"
+                            layout="@layout/view_dropdown"/>
                     </LinearLayout>
 
                     <TextView
@@ -1231,6 +1324,15 @@
                                 android:layout_height="32dp"
                                 android:layout_marginStart="6dp"
                                 android:text="Top"/>
+
+                            <Button
+                                android:id="@+id/momentClubTurns"
+                                style="@style/MomentButton"
+                                android:layout_width="wrap_content"
+                                android:layout_height="32dp"
+                                android:layout_marginStart="6dp"
+                                android:text="Club turns"
+                                android:visibility="gone"/>
 
                             <Button
                                 android:id="@+id/momentPeakSpeed"

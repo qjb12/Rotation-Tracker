@@ -45,8 +45,17 @@ object SwingMetrics {
 
     private val emptyClub = Digest(ClubSwingAnalysis.EMPTY_SUMMARY, null)
 
+    /** A club swing's numbers also depend on where the sensor sits, so a new distance means reading it again. */
+    private fun keyOf(entry: SwingHistoryEntry) =
+        if (entry.kind == SensorKind.CLUB) "${entry.file.path}@${SensorPlacement.belowHandsM}" else entry.file.path
+
+    /** The file behind [entry] was rewritten: read it again next time. */
+    fun forget(entry: SwingHistoryEntry) {
+        cache.remove(keyOf(entry))
+    }
+
     private fun digestFor(entry: SwingHistoryEntry): Digest =
-        cache.getOrPut(entry.file.path) {
+        cache.getOrPut(keyOf(entry)) {
             val raw = entry.file.readText()
             when (entry.kind) {
                 SensorKind.HIP -> {
@@ -60,7 +69,7 @@ object SwingMetrics {
                     if (samples.isEmpty()) return@getOrPut emptyClub
                     val mount = ClubMount.fromCsv(raw)
                     val analysis = ClubSwingAnalysis.analyze(
-                        samples, OrientationEstimator.estimate(samples), mount, ClubCatalog.lengthMeters(entry.club)
+                        samples, mount, ClubCatalog.lengthMeters(entry.club), SensorPlacement.forCsv(raw)
                     )
                     digestOf(analysis, mount)
                 }
@@ -120,10 +129,10 @@ object SwingMetrics {
 
     /** Seeds the cache with a swing that was just analyzed, so it isn't re-parsed. */
     fun remember(entry: SwingHistoryEntry, analysis: SwingAnalysis, mount: BodyMount?) {
-        cache[entry.file.path] = digestOf(analysis, mount)
+        cache[keyOf(entry)] = digestOf(analysis, mount)
     }
 
     fun remember(entry: SwingHistoryEntry, analysis: ClubSwingAnalysis, mount: ClubMount?) {
-        cache[entry.file.path] = digestOf(analysis, mount)
+        cache[keyOf(entry)] = digestOf(analysis, mount)
     }
 }

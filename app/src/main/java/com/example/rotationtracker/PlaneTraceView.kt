@@ -1,5 +1,6 @@
 package com.example.rotationtracker
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.DashPathEffect
@@ -8,6 +9,7 @@ import android.graphics.Path
 import android.graphics.RectF
 import android.util.AttributeSet
 import android.util.TypedValue
+import android.view.MotionEvent
 import android.view.View
 import androidx.core.content.ContextCompat
 import kotlin.math.max
@@ -18,13 +20,15 @@ import kotlin.math.sqrt
 /**
  * The swing down the line, like a tracer on a camera behind the golfer: the clubhead's
  * path ([ClubPath]) from address up to the top (muted) and back down to the ball (the
- * club's colour), over the ground with the ball on it and the golfer's side to the left.
+ * club's colour), the colour changing where the hands start down, with a second mark where
+ * the club, lagging them, turns around; over the ground with the ball on it and the
+ * golfer's side to the left.
  * The dashed line is the shaft's plane at address, run on up past the hands: a path above
  * it is steeper, below it flatter. The legend carries the measured planes (back, down,
  * address); "Plane" top right is the one the shaft is swinging on at the playhead.
  *
- * The playhead's club is drawn too -- the measured shaft from the modeled hands -- so the
- * replay can be followed round the loop.
+ * The playhead's club is drawn too -- the measured shaft from the hands -- so the
+ * replay can be followed round the loop, and its head dragged to scrub it ([ClubheadDrag]).
  */
 class PlaneTraceView @JvmOverloads constructor(
     context: Context,
@@ -40,6 +44,9 @@ class PlaneTraceView @JvmOverloads constructor(
     private var analysis: ClubSwingAnalysis? = null
     private var clubPath: ClubPath? = null
     private var index: Int? = null
+
+    /** Dragging the clubhead, or tapping its path, moves the replay. */
+    val drag = ClubheadDrag(this, color(R.color.ink))
 
     private val backColor = color(R.color.ink_tertiary)
     private val downColor = color(R.color.viz_series)
@@ -88,6 +95,14 @@ class PlaneTraceView @JvmOverloads constructor(
         color = color(R.color.ink_secondary)
         fontFeatureSettings = "tnum"
     }
+    private val markPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        textSize = sp(11f)
+        color = color(R.color.ink_secondary)
+    }
+    private val leaderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        strokeWidth = dp(1f)
+        color = color(R.color.viz_axis)
+    }
     private val nowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         textSize = sp(12f)
         color = color(R.color.ink)
@@ -106,6 +121,11 @@ class PlaneTraceView @JvmOverloads constructor(
     fun setSwing(a: ClubSwingAnalysis?) {
         analysis = a
         clubPath = a?.let { ClubPath.of(it) }
+        drag.setPath(
+            // Toward the golfer is left on screen.
+            clubPath?.let { cp -> PathScrubber(FloatArray(cp.headY.size) { -cp.headY[it] }, cp.headZ, cp.start, cp.impact, cp.turnaround) },
+            a?.timesMs ?: LongArray(0)
+        )
         index = null
         contentDescription = describe(a)
         invalidate()
@@ -127,7 +147,10 @@ class PlaneTraceView @JvmOverloads constructor(
     }
 
     /** Whether there's a path to show at all: a frame, and a swing that came back to impact. */
-    fun hasPath(a: ClubSwingAnalysis?): Boolean = a != null && ClubPath.of(a) != null
+    val hasPath: Boolean get() = clubPath != null
+
+    /** The hands in it are measured, not modeled. */
+    val isMeasured: Boolean get() = clubPath?.measured == true
 
     private fun describe(a: ClubSwingAnalysis?): String {
         val s = a?.summary ?: return "Club path, not measured"
@@ -138,6 +161,11 @@ class PlaneTraceView @JvmOverloads constructor(
         )
         return "Club path down the line: " + parts.joinToString(", ").ifEmpty { "not measured" }
     }
+
+    @SuppressLint("ClickableViewAccessibility")
+    override fun onTouchEvent(event: MotionEvent): Boolean = drag.onTouch(event, index ?: 0) || super.onTouchEvent(event)
+
+    override fun performClick(): Boolean = super.performClick()
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
@@ -194,6 +222,7 @@ class PlaneTraceView @JvmOverloads constructor(
         // Centred across, sitting on the bottom; toward the golfer is left.
         val left = plot.centerX() + scale * (minY + maxY) / 2f
         val bottom = plot.bottom + scale * minZ
+        drag.placeAt(left, bottom, scale)
         fun sx(y: Float) = left - scale * y
         fun sy(z: Float) = bottom - scale * z
 
@@ -222,13 +251,16 @@ class PlaneTraceView @JvmOverloads constructor(
         canvas.drawCircle(sx(0f), ground - ballR, ballR + dp(1.5f), ringPaint)
         canvas.drawCircle(sx(0f), ground - ballR, ballR, ballPaint)
 
-        // The club at the playhead: measured shaft, modeled hands.
+        drawMarks(canvas, cp, ::sx, ::sy)
+
+        // The club at the playhead.
         val i = index?.coerceIn(0, cp.headY.size - 1)
         if (i != null) {
             val hx = sx(cp.handsY[i])
             val hy = sy(cp.handsZ[i])
             val cx = sx(cp.headY[i])
             val cy = sy(cp.headZ[i])
+            drag.drawHalo(canvas, cx, cy)
             canvas.drawLine(hx, hy, cx, cy, shaftPaint)
             canvas.drawCircle(cx, cy, dp(6f), ringPaint)
             canvas.drawCircle(cx, cy, dp(4.5f), if (i in cp.top..cp.impact) downDot else if (i in cp.start..cp.top) backDot else inkFill)
@@ -240,6 +272,29 @@ class PlaneTraceView @JvmOverloads constructor(
         // The plane the shaft is swinging on right now, while it swings.
         val now = i?.takeIf { it in cp.start..cp.impact }?.let { a.planeDeg[it] }?.takeIf { !it.isNaN() }
         now?.let { canvas.drawText("Plane ${it.roundToInt()}°", width.toFloat(), plot.top + sp(8f), nowPaint) }
+    }
+
+    /**
+     * Where the hands start down, and where the club turns around: a dot on the path each,
+     * named off to the right (the ball's side), clear of the loop between them.
+     */
+    private fun drawMarks(canvas: Canvas, cp: ClubPath, sx: (Float) -> Float, sy: (Float) -> Float) {
+        val marks = if (cp.top == cp.turnaround) listOf(cp.top to "Top")
+        else listOf(cp.top to "Top · hands start down", cp.turnaround to "Club turns around")
+        val points = marks.map { (i, label) -> Triple(sx(cp.headY[i]), sy(cp.headZ[i]), label) }.sortedBy { it.second }
+        val row = sp(15f)
+        val widest = points.maxOf { markPaint.measureText(it.third) }
+        val labelX = (points.maxOf { it.first } + dp(26f)).coerceAtMost(width - widest)
+        // Never up beside the "Plane" readout in the corner.
+        var y = max(points.first().second - (if (points.size > 1) row / 2f else 0f), plot.top + sp(8f) + row)
+        for ((px, py, label) in points) {
+            y = max(y, py - row / 2f)
+            canvas.drawLine(px, py, labelX - dp(4f), y, leaderPaint)
+            canvas.drawCircle(px, py, dp(5f), ringPaint)
+            canvas.drawCircle(px, py, dp(3f), inkFill)
+            canvas.drawText(label, labelX, y + sp(4f), markPaint)
+            y += row
+        }
     }
 
     /** [path] through the clubhead from sample [from] to [to], every few ms. */

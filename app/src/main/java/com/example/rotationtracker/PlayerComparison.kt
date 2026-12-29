@@ -113,8 +113,12 @@ enum class ClubCompareMetric(
         average { it.planeShiftDeg }, { String.format("%+.0f°", it) }, "°"
     ),
     AT_TOP(
-        "At the top", "Clubhead against parallel · + short of it, − past it",
+        "At the top", "Clubhead against parallel as the hands start down · + short of it, − past it",
         average { it.shaftAtTopDeg }, { String.format("%+.0f°", it) }, "°"
+    ),
+    TRANSITION_LAG(
+        "Transition lag", "How long the club keeps going back after the hands start down",
+        average { it.transitionLagMs?.toFloat() }, { String.format("%.0f ms", it) }, " ms"
     );
 
     override fun valueFor(summaries: List<SwingSummary>): Float? = compute(summaries.filterIsInstance<ClubSwingAnalysis.Summary>())
@@ -131,13 +135,14 @@ private fun <S> average(pick: (S) -> Float?): (List<S>) -> Float? = { summaries 
 
 /** Standard deviation, the same measure as the progression screen; needs two swings. */
 private fun <S> spread(pick: (S) -> Float?): (List<S>) -> Float? = { summaries ->
-    val values = summaries.mapNotNull(pick)
-    if (values.size < 2) {
-        null
-    } else {
-        val mean = values.average()
-        sqrt(values.map { (it - mean) * (it - mean) }.average()).toFloat()
-    }
+    standardDeviation(summaries.mapNotNull(pick))
+}
+
+/** Null with fewer than two values. */
+internal fun standardDeviation(values: List<Float>): Float? {
+    if (values.size < 2) return null
+    val mean = values.average()
+    return sqrt(values.map { (it - mean) * (it - mean) }.average()).toFloat()
 }
 
 object PlayerComparison {

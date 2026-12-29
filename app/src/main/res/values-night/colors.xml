@@ -38,6 +38,9 @@
 
     <!-- Charts: viz_series re-validated against this mode's surface (#121418). -->
     <color name="viz_series">#80A214</color>
+    <!-- Shaft speed, slow to fast: steadily brighter here, away from the dark surface. -->
+    <color name="viz_speed_low">#566B1B</color>
+    <color name="viz_speed_high">#CFF25A</color>
     <!-- Hips and face beside the club, re-validated with viz_series (pairs=all) against #121418. -->
     <color name="viz_hips">#338CED</color>
     <color name="viz_face">#E24D8B</color>

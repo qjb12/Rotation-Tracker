@@ -77,11 +77,12 @@ object SwingExport {
     private val clubMetrics = listOf<Metric<ClubSwingAnalysis.Summary>>(
         Metric("peak_shaft_speed_dps", "fastest the shaft swung in the downswing", 0) { it.peakShaftSpeedDps },
         Metric("peak_before_impact_ms", "how long before impact the shaft peaked (+ = early, speed bled off)", 0) { it.peakSpeedBeforeImpactMs?.toFloat() },
-        Metric("backswing_arc_deg", "clubhead's angle around the hands at the top, face-on (270 = about parallel)", 1) { it.backswingArcDeg },
-        Metric("backswing_ms", "time from takeaway to the top", 0) { it.backswingMs?.toFloat() },
-        Metric("downswing_ms", "time from the top to impact", 0) { it.downswingMs?.toFloat() },
+        Metric("backswing_arc_deg", "clubhead's angle around the hands at its deepest, face-on (270 = about parallel)", 1) { it.backswingArcDeg },
+        Metric("backswing_ms", "time from takeaway to the shaft turning around (its deepest point)", 0) { it.backswingMs?.toFloat() },
+        Metric("downswing_ms", "time from the shaft turning around to impact", 0) { it.downswingMs?.toFloat() },
         Metric("tempo_ratio", "backswing_ms / downswing_ms", 2) { it.tempoRatio },
-        Metric("shaft_at_top_deg", "clubhead against the hands at the top (+ = short of parallel, - = past it)", 1) { it.shaftAtTopDeg },
+        Metric("shaft_at_top_deg", "clubhead against the hands when the hands start down (+ = short of parallel, - = past it); at the shaft's deepest point where transition_lag_ms is empty", 1) { it.shaftAtTopDeg },
+        Metric("transition_lag_ms", "how long the shaft kept going back after the hands started down (- = the shaft turned first)", 0) { it.transitionLagMs?.toFloat() },
         Metric("address_shaft_angle_deg", "shaft angle from the ground at address", 1) { it.addressShaftAngleDeg },
         Metric("backswing_plane_deg", "tilt of the plane the shaft swings in going back, from the ground", 1) { it.backswingPlaneDeg },
         Metric("downswing_plane_deg", "the same coming down", 1) { it.downswingPlaneDeg },
@@ -153,7 +154,7 @@ object SwingExport {
             line("#   shaft_from_reading: the shaft axis came from the twirl on connect; no = guessed from the nearest sensor axis")
             line("#   shaft_off_axis_deg: how far the sensor sat off the shaft in that twirl")
             line("#   impact_from: STRIKE = the ball strike's shock in the gyro; SHAFT_RETURN = no strike found (practice swing), shaft back at address")
-            line("#   accel_clipped_ms: time the accelerometer sat at its 16 g limit (normal in the downswing; nothing relies on it there)")
+            line("#   accel_clipped_ms: time the accelerometer sat at its 16 g limit (normal in the downswing; only the club path uses it there, and allows for it)")
         }
         line()
 
